@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+from collections import Counter
+from itertools import pairwise
+
+import networkx as nx
+import pytest
+from conftest import load_fixture
+
+from trail2gpx import graph, overpass
+from trail2gpx.match import parse_trail_name
+from trail2gpx.overpass import OsmData, Way
+
+TRAILHEAD = (37.50434, -121.90866)  # Stanford Avenue Staging Area parking (OSM)
+SUMMIT = (37.51255, -121.88091)  # Mission Peak (OSM node 358770877)
+
+
+@pytest.fixture(scope="module")
+def mission_peak() -> OsmData:
+    return overpass.parse(load_fixture("mission-peak", "overpass.json"))
+
+
+def _plan(data: OsmData, name: str, route_type: str, target: float) -> tuple[nx.Graph, list]:
+    g = graph.main_component(graph.build_graph(data, parse_trail_name(name).all_names))
+    start, d_start = graph.snap(g, TRAILHEAD)
+    anchor, d_anchor = graph.snap(g, SUMMIT)
+    assert d_start < 50 and d_anchor < 50
+    return g, graph.rank(graph.candidates(g, start, target, route_type, anchors=[anchor]))
+
+
+def _names(g: nx.Graph, route: graph.Route) -> Counter[str]:
+    c: Counter[str] = Counter()
+    for u, v in pairwise(route.nodes):
+        c[g[u][v]["name"]] += g[u][v]["length"]
+    return c
+
+
+def test_out_and_back_follows_named_trail(mission_peak: OsmData) -> None:
+    # AllTrails: "Mission Peak via Hidden Valley Trail", out & back, 10,139 m.
+    g, routes = _plan(mission_peak, "Mission Peak via Hidden Valley Trail", "out-and-back", 10139)
+    best = routes[0]
+    assert best.length == pytest.approx(10139, rel=0.10)
+    assert best.nodes[0] == best.nodes[-1]
+    assert best.reuse_fraction == pytest.approx(0.5, abs=0.01)
+    assert _names(g, best).most_common(1)[0][0] == "Hidden Valley Trail"
+
+
+def test_loop_does_not_retrace(mission_peak: OsmData) -> None:
+    # AllTrails: "Mission Peak Loop from Stanford Avenue Staging Area", loop, 9,817 m.
+    name = "Mission Peak Loop from Stanford Avenue Staging Area"
+    g, routes = _plan(mission_peak, name, "loop", 9817)
+    best = routes[0]
+    assert best.length == pytest.approx(9817, rel=0.10)
+    assert best.nodes[0] == best.nodes[-1]
+    assert best.reuse_fraction < 0.1
+    names = _names(g, best)
+    assert names["Hidden Valley Trail"] > 2000
+    assert names["Horse Heaven Trail"] > 1000
+
+
+def test_anchorless_loop_samples_anchors(mission_peak: OsmData) -> None:
+    g = graph.main_component(graph.build_graph(mission_peak, []))
+    start, _ = graph.snap(g, TRAILHEAD)
+    routes = graph.rank(graph.candidates(g, start, 8000, "loop"))
+    assert routes
+    assert routes[0].length == pytest.approx(8000, rel=0.25)
+
+
+def _toy() -> OsmData:
+    # Square A-B-C-D with a diagonal; side ~111 m.
+    pos = {1: (0.0, 0.0), 2: (0.0, 0.001), 3: (0.001, 0.001), 4: (0.001, 0.0)}
+
+    def way(i: int, nodes: list[int], name: str = "") -> Way:
+        tags = {"highway": "path", **({"name": name} if name else {})}
+        return Way(i, nodes, [pos[n] for n in nodes], tags)
+
+    ways = [way(10, [1, 2, 3], "Ridge Trail"), way(11, [3, 4, 1]), way(12, [1, 3])]
+    return OsmData(ways={w.id: w for w in ways})
+
+
+def test_name_match_lowers_weight() -> None:
+    g = graph.build_graph(_toy(), ["Ridge Trail"])
+    assert g[1][2]["matched"] and not g[3][4]["matched"]
+    assert g[1][2]["weight"] < g[3][4]["weight"]
+    # Named trail: 222 m x 0.5 = 111 weighted, beats the 157 m unnamed diagonal.
+    assert graph.shortest(g, 1, 3) == [1, 2, 3]
+
+
+def test_point_to_point_requires_end() -> None:
+    g = graph.build_graph(_toy(), [])
+    with pytest.raises(ValueError):
+        graph.candidates(g, 1, 300, "point-to-point")
+    (r,) = graph.candidates(g, 1, 222, "point-to-point", end=3)
+    assert r.nodes[0] == 1 and r.nodes[-1] == 3

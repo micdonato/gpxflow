@@ -1,0 +1,215 @@
+"""Walkable graph over OSM ways and route-candidate generation.
+
+Every OSM node is a graph node (simple, exact snapping; fine at trail-network scale).
+Edges carry real length and a routing weight that favours ways whose name or route
+relation matches the trail being reproduced.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from collections import Counter
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+
+import networkx as nx
+
+from trail2gpx.geo import LatLon, haversine
+from trail2gpx.match import best_similarity
+from trail2gpx.overpass import ROAD_HIGHWAYS, OsmData
+
+NAME_MATCH = 85.0
+MATCH_FACTOR = 0.5
+HIGHWAY_FACTOR = {"path": 1.0, "footway": 1.0, "bridleway": 1.0, "steps": 1.1, "track": 1.1,
+                  "cycleway": 1.3, "pedestrian": 1.3}  # fmt: skip
+ROAD_FACTOR = 2.5
+LOOP_PENALTIES = (3.0, 10.0, 1000.0)
+MAX_SNAP_M = 300.0
+
+Edge = tuple[int, int]
+
+
+@dataclass
+class Route:
+    nodes: list[int]
+    points: list[LatLon]
+    length: float
+    matched_length: float
+    reused_length: float
+    strategy: str
+    score: float = math.inf
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def match_fraction(self) -> float:
+        return self.matched_length / self.length if self.length else 0.0
+
+    @property
+    def reuse_fraction(self) -> float:
+        return self.reused_length / self.length if self.length else 0.0
+
+
+def build_graph(data: OsmData, names: Sequence[str]) -> nx.Graph:
+    """Undirected graph; `names` are the trail/segment names to favour."""
+    names = [n for n in names if n]
+    rel_names: dict[int, list[str]] = {}
+    for rel in data.relations.values():
+        for wid in rel.way_ids:
+            rel_names.setdefault(wid, []).append(rel.name)
+
+    g = nx.Graph()
+    for way in data.ways.values():
+        labels = [way.name, *rel_names.get(way.id, [])]
+        matched = any(best_similarity(lbl, names) >= NAME_MATCH for lbl in labels if lbl)
+        hw = way.tags.get("highway", "")
+        factor = ROAD_FACTOR if hw in ROAD_HIGHWAYS else HIGHWAY_FACTOR.get(hw, 1.5)
+        if matched:
+            factor *= MATCH_FACTOR
+        for (u, pu), (v, pv) in itertools.pairwise(zip(way.nodes, way.geometry, strict=True)):
+            if u == v:
+                continue
+            g.add_node(u, pos=pu)
+            g.add_node(v, pos=pv)
+            length = haversine(pu, pv)
+            weight = length * factor
+            if g.has_edge(u, v) and g[u][v]["weight"] <= weight:
+                continue
+            g.add_edge(u, v, length=length, weight=weight, way=way.id, name=way.name,
+                       highway=hw, matched=matched)  # fmt: skip
+    return g
+
+
+def main_component(g: nx.Graph) -> nx.Graph:
+    """Largest component by matched length, falling back to total length."""
+    best, best_key = None, (-1.0, -1.0)
+    for comp in nx.connected_components(g):
+        sub = g.subgraph(comp)
+        lengths = [d["length"] for _, _, d in sub.edges(data=True)]
+        matched = sum(d["length"] for _, _, d in sub.edges(data=True) if d["matched"])
+        key = (matched, sum(lengths))
+        if key > best_key:
+            best, best_key = sub, key
+    return g.subgraph(best.nodes).copy() if best is not None else g
+
+
+def snap(g: nx.Graph, point: LatLon) -> tuple[int, float]:
+    node = min(g.nodes, key=lambda n: haversine(g.nodes[n]["pos"], point))
+    return node, haversine(g.nodes[node]["pos"], point)
+
+
+def _weight(penalised: set[frozenset[int]], penalty: float) -> Callable[[int, int, dict], float]:
+    def fn(u: int, v: int, d: dict) -> float:
+        return d["weight"] * (penalty if frozenset((u, v)) in penalised else 1.0)
+
+    return fn
+
+
+def shortest(g: nx.Graph, a: int, b: int, weight: Callable | str = "weight") -> list[int]:
+    return nx.shortest_path(g, a, b, weight=weight)
+
+
+def route_from_nodes(g: nx.Graph, nodes: list[int], strategy: str) -> Route:
+    # Drop immediate duplicates where legs join.
+    clean = [n for i, n in enumerate(nodes) if i == 0 or n != nodes[i - 1]]
+    seen: Counter[frozenset[int]] = Counter()
+    length = matched = reused = 0.0
+    for u, v in itertools.pairwise(clean):
+        d = g[u][v]
+        key = frozenset((u, v))
+        length += d["length"]
+        matched += d["length"] if d["matched"] else 0.0
+        if seen[key]:
+            reused += d["length"]
+        seen[key] += 1
+    points = [g.nodes[n]["pos"] for n in clean]
+    return Route(clean, points, length, matched, reused, strategy)
+
+
+def score(route: Route, target_length: float, route_type: str) -> float:
+    err = abs(route.length - target_length) / target_length
+    s = err + 0.3 * (1 - route.match_fraction)
+    if route_type == "loop":
+        s += 0.5 * route.reuse_fraction
+    return s
+
+
+def _chain(g: nx.Graph, stops: list[int], weight: Callable | str = "weight") -> list[int]:
+    nodes: list[int] = []
+    for a, b in itertools.pairwise(stops):
+        nodes += shortest(g, a, b, weight)[0 if not nodes else 1 :]
+    return nodes
+
+
+def sample_anchors(g: nx.Graph, start: int, target: float, k: int = 8) -> list[int]:
+    """Nodes 30-45% of the target length away, one per compass sector, favouring matched ways."""
+    dist = nx.single_source_dijkstra_path_length(g, start, cutoff=0.5 * target, weight="length")
+    origin = g.nodes[start]["pos"]
+    best: dict[int, tuple[tuple[bool, float], int]] = {}
+    for node, d in dist.items():
+        if not 0.3 * target <= d <= 0.45 * target:
+            continue
+        pos = g.nodes[node]["pos"]
+        bearing = math.atan2(pos[1] - origin[1], pos[0] - origin[0])
+        sector = int((bearing + math.pi) / (2 * math.pi) * k) % k
+        on_match = any(g[node][nbr]["matched"] for nbr in g[node])
+        key = (on_match, d)
+        if sector not in best or key > best[sector][0]:
+            best[sector] = (key, node)
+    return [node for _, node in best.values()]
+
+
+def candidates(
+    g: nx.Graph,
+    start: int,
+    target_length: float,
+    route_type: str,
+    anchors: Sequence[int] = (),
+    vias: Sequence[int] = (),
+    end: int | None = None,
+) -> list[Route]:
+    """Candidate routes (unranked). route_type: loop, out-and-back or point-to-point."""
+    out: list[Route] = []
+    vias = list(vias)
+
+    def add(nodes: list[int], strategy: str) -> None:
+        if len(nodes) > 1:
+            r = route_from_nodes(g, nodes, strategy)
+            r.score = score(r, target_length, route_type)
+            out.append(r)
+
+    if route_type == "point-to-point":
+        if end is None:
+            raise ValueError("point-to-point needs an end point")
+        add(_chain(g, [start, *vias, end]), "start→vias→end")
+        return out
+
+    anchor_list = list(dict.fromkeys(anchors)) or sample_anchors(g, start, target_length)
+    for a in anchor_list:
+        try:
+            outbound = _chain(g, [start, *vias, a])
+        except nx.NetworkXNoPath:
+            continue
+        if route_type == "out-and-back":
+            add(outbound + outbound[-2::-1], f"out-and-back to node {a}")
+            continue
+        used = {frozenset(e) for e in itertools.pairwise(outbound)}
+        for pen in LOOP_PENALTIES:
+            back = shortest(g, a, start, _weight(used, pen))
+            add(outbound + back[1:], f"loop via node {a} (reuse penalty x{pen:g})")
+    if route_type == "loop" and len(anchor_list) >= 2:
+        for a, b in itertools.permutations(anchor_list[:4], 2):
+            try:
+                add(_chain(g, [start, *vias, a, b, start]), f"loop via nodes {a},{b}")
+            except nx.NetworkXNoPath:
+                continue
+    return out
+
+
+def rank(routes: list[Route]) -> list[Route]:
+    unique: dict[tuple[int, ...], Route] = {}
+    for r in routes:
+        key = tuple(r.nodes)
+        if key not in unique or r.score < unique[key].score:
+            unique[key] = r
+    return sorted(unique.values(), key=lambda r: r.score)
