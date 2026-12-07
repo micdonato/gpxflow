@@ -46,20 +46,24 @@ def waypoints(
     """Start, end, and one waypoint every `spacing` metres between (spacing grows to cap the count).
 
     Interior waypoints sit at the midpoint of the OSM segment they fall in, never on a node:
-    a waypoint on a junction would let BRouter snap to a sibling way.
+    a waypoint on a junction would let BRouter snap to a sibling way. Turnarounds (where the
+    route doubles back, e.g. an out-and-back's summit) are kept exactly, or BRouter would turn
+    at the last midpoint before them.
     """
     cum = [0.0, *itertools.accumulate(geo.haversine(p, q) for p, q in itertools.pairwise(points))]
     length = cum[-1]
     spacing = max(spacing, length / (max_points - 1))
     n = max(1, math.ceil(length / spacing))
-    out, used = [points[0]], set()
+    picks: dict[float, LatLon] = {}
+    for i in range(1, len(points) - 1):
+        if points[i - 1] == points[i + 1]:
+            picks[cum[i]] = points[i]
     for i in range(1, n):
         seg = min(bisect.bisect_right(cum, length * i / n), len(points) - 1) - 1
-        if seg not in used and cum[seg + 1] > cum[seg]:
-            used.add(seg)
-            out.append(geo.interpolate(points[seg], points[seg + 1], 0.5))
-    out.append(points[-1])
-    return out
+        if cum[seg + 1] > cum[seg]:
+            mid = geo.interpolate(points[seg], points[seg + 1], 0.5)
+            picks.setdefault((cum[seg] + cum[seg + 1]) / 2, mid)
+    return [points[0], *(picks[d] for d in sorted(picks)), points[-1]]
 
 
 def request_params(points: list[LatLon], profile: str) -> dict[str, str]:

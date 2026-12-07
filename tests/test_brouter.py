@@ -57,9 +57,14 @@ def test_waypoints_spacing_capped(routes: dict[str, Route]) -> None:
     assert 20 <= len(wps) <= 30  # ~9.7 km at 400 m
     interior = wps[1:-1]
     mids = {geo.interpolate(p, q, 0.5) for p, q in itertools.pairwise(pts)}
-    assert all(w in mids for w in interior)  # never on a node
+    assert all(w in mids for w in interior)  # loop has no turnaround: never on a node
     long = brouter.waypoints(pts, spacing=10)  # would be ~970; capped
     assert len(long) <= brouter.MAX_WAYPOINTS
+
+
+def test_waypoints_keep_turnaround(routes: dict[str, Route]) -> None:
+    wps = brouter.waypoints(routes["out-and-back"].points)
+    assert min(geo.haversine(w, SUMMIT) for w in wps) < 20
 
 
 def test_request_params(routes: dict[str, Route]) -> None:
