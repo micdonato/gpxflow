@@ -44,6 +44,7 @@ class Request:
     anchors: list[LatLon] = field(default_factory=list)
     anchor_names: list[str] = field(default_factory=list)
     segment_names: list[str] = field(default_factory=list)
+    require_segments: bool = False
     max_ele: float | None = None
     use_brouter: bool = True
     top: int = TOP_CANDIDATES
@@ -55,6 +56,8 @@ class Request:
             raise PlanError("--end is required for point-to-point, and only for it")
         if self.target_length <= 0:
             raise PlanError("target length must be positive")
+        if self.require_segments and not self.segment_names:
+            raise PlanError("--require-segments needs at least one --segment-name")
 
     @property
     def names(self) -> list[str]:
@@ -81,6 +84,7 @@ class Plan:
     anchors: list[Anchor]
     validation: Validation
     warnings: list[str] = field(default_factory=list)
+    coverage: list[graph.SegmentUse] = field(default_factory=list)
 
     @property
     def direction(self) -> str | None:
@@ -88,6 +92,43 @@ class Plan:
         if self.request.route_type != "loop":
             return None
         return "clockwise" if signed_area(self.track.points) < 0 else "counter-clockwise"
+
+    @property
+    def direction_note(self) -> str:
+        if self.request.require_segments:
+            return "follows the required segment order"
+        return "arbitrary: AllTrails doesn't say"
+
+    @property
+    def strayed(self) -> bool:
+        return not self.validation.ok or any(not c.used for c in self.coverage)
+
+
+def stray_warning(req: Request, result: Validation, coverage: list[graph.SegmentUse]) -> str | None:
+    """Say how the route differs from AllTrails and what to try, or None if it doesn't."""
+    unused = [c for c in coverage if not c.used]
+    if result.ok and not unused:
+        return None
+    parts = [f"{m.name} {m.relative:+.0%}" for m in result.missed if m.relative is not None]
+    if coverage:
+        missing = ", ".join(c.name + ("" if c.found else " (not in OSM)") for c in unused)
+        used = len(coverage) - len(unused)
+        parts.append(
+            f"uses {used} of {len(coverage)} named trails"
+            + (f", missing {missing}" if missing else "")
+        )
+    if req.require_segments and unused:
+        fix = "Segments were already required: check the missing names against the OSM map"
+    elif req.require_segments:
+        fix = "Every required trail is on it: AllTrails' route may use trails not given"
+    elif req.segment_names:
+        fix = "Check the map, then rerun with --require-segments to follow them in the order given"
+    else:
+        fix = (
+            "Check the map; to force the route, rerun with the trail's segments as "
+            "--segment-name (in order) and --require-segments"
+        )
+    return f"route strays from AllTrails ({'; '.join(parts)}). {fix}"
 
 
 def network_area(req: Request) -> tuple[LatLon, float]:
@@ -181,17 +222,25 @@ def plan(client: HttpClient, req: Request, data: OsmData | None = None) -> Plan:
         else:
             a.node = node
 
-    routes = graph.rank(
-        graph.candidates(
-            g,
-            start,
-            req.target_length,
-            req.route_type,
-            anchors=[a.node for a in anchors if a.node is not None],
-            vias=vias,
-            end=end,
+    if req.require_segments:
+        try:
+            forced = graph.required_route(g, start, req.segment_names, req.route_type, end)
+        except ValueError as e:
+            raise PlanError(str(e)) from e
+        forced.score = graph.score(forced, req.target_length, req.route_type)
+        routes = [forced]
+    else:
+        routes = graph.rank(
+            graph.candidates(
+                g,
+                start,
+                req.target_length,
+                req.route_type,
+                anchors=[a.node for a in anchors if a.node is not None],
+                vias=vias,
+                end=end,
+            )
         )
-    )
     if not routes:
         raise PlanError("no candidate route connects the start to the anchors")
     route, track, notes = render(client, req, routes)
@@ -199,7 +248,11 @@ def plan(client: HttpClient, req: Request, data: OsmData | None = None) -> Plan:
     result = validate(track, req.target_length, req.target_gain)
     if result.gain.actual is None and req.target_gain is not None:
         warnings.append("no elevation data: gain not validated")
-    return Plan(req, data, g, routes, route, track, anchors, result, warnings)
+    coverage = graph.segment_coverage(g, route, req.segment_names)
+    stray = stray_warning(req, result, coverage)
+    if stray:
+        warnings.insert(0, stray)
+    return Plan(req, data, g, routes, route, track, anchors, result, warnings, coverage)
 
 
 def signed_area(points: list[LatLon]) -> float:
@@ -232,7 +285,7 @@ def description(p: Plan) -> str:
         f"gain {_fmt(v.gain.actual)} vs {_fmt(v.gain.target)}.",
     ]
     if p.direction:
-        lines.append(f"Loop runs {p.direction}; direction is arbitrary (AllTrails doesn't say).")
+        lines.append(f"Loop runs {p.direction} ({p.direction_note}).")
     lines += p.warnings
     return "\n".join(lines)
 
@@ -253,5 +306,8 @@ def summary(p: Plan, gpx_path: str | None = None) -> dict[str, Any]:
             for a in p.anchors
         ],
         "validation": p.validation.as_dict(),
+        "segments": [c.as_dict() for c in p.coverage],
+        "require_segments": p.request.require_segments,
+        "strayed": p.strayed,
         "warnings": p.warnings,
     }

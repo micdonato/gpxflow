@@ -108,3 +108,46 @@ def test_component_at_keeps_the_start_network() -> None:
     g.add_edge(3, 4, length=1100, weight=550, matched=True)
     assert set(gr.component_at(g, (0.0, 0.0001)).nodes) == {1, 2}
     assert set(gr.main_component(g).nodes) == {3, 4}
+
+
+def _ladder() -> OsmData:
+    """Two named trails from a start (1), joined by unnamed rungs.
+
+    East: 1-2-3-7 (runs on past 3). West: 4-5-6, closest to East at 3-6, to the start at 4.
+    """
+    pos = {1: (0.0, 0.0), 2: (0.0, 0.001), 3: (0.0, 0.002), 7: (0.0, 0.003),
+           4: (0.0012, 0.0), 5: (0.0015, 0.001), 6: (0.001, 0.002)}  # fmt: skip
+
+    def way(i: int, nodes: list[int], name: str = "") -> Way:
+        tags = {"highway": "path", **({"name": name} if name else {})}
+        return Way(i, nodes, [pos[n] for n in nodes], tags)
+
+    ways = [way(20, [1, 2, 3, 7], "East Trail"), way(21, [4, 5, 6], "West Trail"),
+            way(22, [1, 4]), way(23, [2, 5]), way(24, [3, 6])]  # fmt: skip
+    return OsmData(ways={w.id: w for w in ways})
+
+
+def test_required_route_follows_each_trail_to_the_next_in_order() -> None:
+    g = graph.build_graph(_ladder(), [])
+    r = graph.required_route(g, 1, ["East Trail", "West Trail"], "loop")
+    assert r.strategy == "required segments" and not r.warnings
+    # East from the start to where West is nearest (3, not on to 7), West back to the start.
+    assert r.nodes == [1, 2, 3, 6, 5, 4, 1]
+    r = graph.required_route(g, 1, ["West Trail", "East Trail"], "loop")
+    assert r.nodes == [1, 4, 5, 6, 3, 2, 1]
+
+
+def test_required_route_skips_a_missing_name() -> None:
+    g = graph.build_graph(_ladder(), [])
+    r = graph.required_route(g, 1, ["East Trail", "Nowhere Trail"], "out-and-back")
+    assert r.nodes == [1, 2, 3, 7, 3, 2, 1]  # last trail of an out-and-back: to its far end
+    assert any("Nowhere Trail" in w for w in r.warnings)
+
+
+def test_segment_coverage_reports_unused_trails() -> None:
+    g = graph.build_graph(_ladder(), [])
+    route = graph.route_from_nodes(g, [1, 2, 3], "test")
+    east, west, ghost = graph.segment_coverage(g, route, ["East Trail", "West Trail", "Ghost"])
+    assert east.used and east.used_m < east.network_m  # 3-7 not walked
+    assert west.found and not west.used and west.used_m == 0
+    assert not ghost.found and not ghost.used

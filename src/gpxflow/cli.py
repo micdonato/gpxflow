@@ -55,7 +55,14 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--via", type=latlon, action="append", default=[], metavar="LAT,LON")
     b.add_argument("--anchor", type=latlon, action="append", default=[], metavar="LAT,LON")
     b.add_argument("--anchor-name", action="append", default=[], help="POI name to pass through")
-    b.add_argument("--segment-name", action="append", default=[], help="trail name to favour")
+    b.add_argument(
+        "--segment-name",
+        action="append",
+        default=[],
+        help="named trail on the route (repeat, in AllTrails' order)",
+    )
+    b.add_argument("--require-segments", action="store_true",
+                   help="route through every --segment-name, in the order given")  # fmt: skip
     b.add_argument("--max-ele", type=float, help="AllTrails max elevation, metres")
     b.add_argument("-o", "--output", type=Path, help="GPX file or directory (default: .)")
     b.add_argument("--strict", action="store_true", help="exit 2 if length or gain misses")
@@ -97,7 +104,8 @@ def cmd_build(args: argparse.Namespace, client: HttpClient) -> int:
         name=args.name, start=args.start, route_type=args.route_type,
         target_length=args.length, target_gain=args.gain, start_name=args.start_name,
         end=args.end, vias=args.via, anchors=args.anchor, anchor_names=args.anchor_name,
-        segment_names=args.segment_name, max_ele=args.max_ele, use_brouter=not args.no_brouter,
+        segment_names=args.segment_name, require_segments=args.require_segments,
+        max_ele=args.max_ele, use_brouter=not args.no_brouter,
     )  # fmt: skip
     p = planner.plan(client, req)
     xml = gpx.build(req.name, p.track, planner.waypoints(p), planner.description(p))
@@ -126,7 +134,10 @@ def cmd_build(args: argparse.Namespace, client: HttpClient) -> int:
         if v.brouter_ascend is not None:
             print(f"BRouter filtered ascend: {v.brouter_ascend:.0f} m")
         if p.direction:
-            print(f"loop direction: {p.direction} (arbitrary: AllTrails doesn't say)")
+            print(f"loop direction: {p.direction} ({p.direction_note})")
+        if p.coverage:
+            used = ", ".join(f"{c.name} {c.used_m:.0f} m" for c in p.coverage)
+            print(f"named trails used: {used}")
         for w in p.warnings:
             print(f"warning: {w}")
     return EXIT_MISS if args.strict and not v.ok else 0

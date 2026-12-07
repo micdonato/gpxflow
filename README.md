@@ -42,8 +42,9 @@ Open the GPX on your phone, or share it to Organic Maps: the track and the trail
 summit waypoints import as a bookmark list.
 
 `build` options: `--end LAT,LON` (point-to-point), `--via LAT,LON`, `--anchor LAT,LON`,
-`--anchor-name NAME`, `--segment-name NAME` (trails to favour), `--json` (machine-readable
-summary), `--strict` (exit 2 if length misses ±10 % or gain ±20 %), `--debug DIR` (GeoJSON
+`--anchor-name NAME`, `--segment-name NAME` (trails to favour; repeat, in order),
+`--require-segments` (route through every segment name, end to end, in the order given),
+`--json` (machine-readable summary), `--strict` (exit 2 if length misses ±10 % or gain ±20 %), `--debug DIR` (GeoJSON
 layers for geojson.io), `--no-brouter` (graph geometry, no elevation).
 
 ### With Claude Code
@@ -63,12 +64,14 @@ claude mcp add alltrails --transport http https://www.alltrails.com/mcp
 2. **Graph** them (networkx); ways whose name matches the trail or a hinted segment cost half.
 3. **Candidates**: shortest paths through anchors (named POIs, the peak near AllTrails' max
    elevation, or sampled nodes at the right distance). Loops come back a different way by
-   penalising the outbound edges. Scored on length error, name match and retracing.
+   penalising the outbound edges. Scored on length error, name match and retracing. With
+   `--require-segments` the only candidate walks each named trail end to end, in order.
 4. **Render** the best candidates with BRouter, waypoints at edge midpoints every ~400 m so it
    can't take a sibling path. If BRouter's track strays more than 50 m from the graph route, or
    BRouter is down, the graph geometry is used instead, without elevation.
-5. **Validate** length (±10 %) and gain (±20 %, 5 m hysteresis), and write GPX 1.1 with OSM
-   attribution.
+5. **Validate** length (±10 %) and gain (±20 %, 5 m hysteresis) and report how much of each
+   named segment the route uses; if it strays, a warning says how and what to rerun with.
+   Then write GPX 1.1 with OSM attribution.
 
 ## Configuration
 

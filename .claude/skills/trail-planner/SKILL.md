@@ -30,7 +30,8 @@ Run the CLI as `gpxflow …` (installed) or `uv run gpxflow …` inside the repo
 From the name and the text, pull out:
 - **trailhead** name ("… from Stanford Avenue Staging Area", parking lots named in getting-there);
 - **anchors**: summits, lakes, waterfalls, viewpoints the route visits;
-- **segment names**: named trails the description says it uses ("Peak Trail", "Hidden Valley Trail");
+- **segment names**: named trails the description says it uses ("Peak Trail", "Hidden Valley Trail"),
+  **in the order the route walks them** (AllTrails' order);
 - for point-to-point, the **end** trailhead.
 
 Don't invent hints the text doesn't support.
@@ -53,17 +54,23 @@ few hundred metres apart, **ask the user** which one, showing name, kind and an 
 gpxflow build --name "<AllTrails name>" --start LAT,LON --start-name "<trailhead>" \
   --type loop|out-and-back|point-to-point --length <m> --gain <m> --max-ele <m> \
   [--end LAT,LON] [--anchor-name "<summit>"] [--anchor LAT,LON] [--segment-name "<trail>" …] \
-  [-o <dir or file.gpx>] --json
+  [--require-segments] [-o <dir or file.gpx>] --json
 ```
 
 The JSON gives `gpx` (path), `source` (`brouter` or `graph`), `validation` (length and gain,
 each with `actual`, `target`, `delta`, `relative`, `ok`), `brouter_ascend`, `direction`,
-`warnings`.
+`segments` (per named trail: `used_m`, `network_m`, `found` in OSM, `used`), `strayed`,
+`warnings`. Don't pass `--require-segments` on the first run.
 
 - `source: graph` means BRouter failed or strayed: the track has **no elevation** and gain is
   unvalidated. Say so.
-- If length misses by more than 10 %, try once more with better hints (an `--anchor` at the
-  resolved summit, the segment names), then report what you got. Don't loop.
+- **`strayed: true`** (length or gain misses, or a named trail goes unused): the first warning
+  says how. Show the user the deltas and the missing trails, and **ask** whether to rerun with
+  `--require-segments` (routes through every `--segment-name` end to end, in the given order).
+  Never rerun with it on your own. A trail marked `found: false` is not in OSM under that name:
+  say so, it is skipped even when required.
+- Otherwise, if length misses by more than 10 %, try once more with better hints (an `--anchor`
+  at the resolved summit), then report what you got. Don't loop.
 - For a second look, `--debug DIR` writes GeoJSON layers (`candidates.geojson`,
   `brouter.geojson`, …) the user can open in geojson.io.
 
@@ -82,7 +89,8 @@ Search, in this order, and keep the **publication date** of everything you use:
 - Trail: name, park, AllTrails link if the MCP gave one.
 - **OSM vs AllTrails side by side**: length and gain, with deltas and the tolerances (±10 % length,
   ±20 % gain). Report BRouter's filtered ascend too.
-- For loops: direction is arbitrary (AllTrails doesn't say); state which way the GPX runs.
+- For loops: state which way the GPX runs. Direction is arbitrary (AllTrails doesn't say) unless
+  segments were required: then it follows their order.
 - GPX path, and: "Import into Organic Maps: open the file on the phone, or share it to the app."
 - Conditions, each item with **source and date**. Undated items go in a separate list marked
   "undated, not treated as current". If nothing recent turned up, say

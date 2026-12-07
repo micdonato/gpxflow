@@ -10,8 +10,9 @@ from __future__ import annotations
 import itertools
 import math
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 import networkx as nx
 
@@ -26,6 +27,7 @@ HIGHWAY_FACTOR = {"path": 1.0, "footway": 1.0, "bridleway": 1.0, "steps": 1.1, "
 ROAD_FACTOR = 2.5
 LOOP_PENALTIES = (3.0, 10.0, 1000.0)
 MAX_SNAP_M = 300.0
+MIN_SEGMENT_USE_M = 100.0  # less than this on a named trail is a crossing, not a use
 
 Edge = tuple[int, int]
 
@@ -60,8 +62,8 @@ def build_graph(data: OsmData, names: Sequence[str]) -> nx.Graph:
 
     g = nx.Graph()
     for way in data.ways.values():
-        labels = [way.name, *rel_names.get(way.id, [])]
-        matched = any(best_similarity(lbl, names) >= NAME_MATCH for lbl in labels if lbl)
+        labels = tuple(lbl for lbl in [way.name, *rel_names.get(way.id, [])] if lbl)
+        matched = any(best_similarity(lbl, names) >= NAME_MATCH for lbl in labels)
         hw = way.tags.get("highway", "")
         factor = ROAD_FACTOR if hw in ROAD_HIGHWAYS else HIGHWAY_FACTOR.get(hw, 1.5)
         if matched:
@@ -76,7 +78,7 @@ def build_graph(data: OsmData, names: Sequence[str]) -> nx.Graph:
             if g.has_edge(u, v) and g[u][v]["weight"] <= weight:
                 continue
             g.add_edge(u, v, length=length, weight=weight, way=way.id, name=way.name,
-                       highway=hw, matched=matched)  # fmt: skip
+                       highway=hw, matched=matched, labels=labels)  # fmt: skip
     return g
 
 
@@ -224,3 +226,108 @@ def rank(routes: list[Route]) -> list[Route]:
         if key not in unique or r.score < unique[key].score:
             unique[key] = r
     return sorted(unique.values(), key=lambda r: r.score)
+
+
+def segment_edges(g: nx.Graph, name: str) -> list[Edge]:
+    """Edges whose way (or a relation it belongs to) is called `name`."""
+    return [
+        (u, v)
+        for u, v, d in g.edges(data=True)
+        if best_similarity(name, list(d.get("labels", ()))) >= NAME_MATCH
+    ]
+
+
+@dataclass
+class SegmentUse:
+    name: str
+    used_m: float  # length of the route on this trail
+    network_m: float  # length of this trail in the graph
+
+    @property
+    def found(self) -> bool:
+        return self.network_m > 0
+
+    @property
+    def used(self) -> bool:
+        return self.used_m >= MIN_SEGMENT_USE_M
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"name": self.name, "used_m": round(self.used_m), "network_m": round(self.network_m),
+                "found": self.found, "used": self.used}  # fmt: skip
+
+
+def segment_coverage(g: nx.Graph, route: Route, names: Sequence[str]) -> list[SegmentUse]:
+    on_route = {frozenset(e) for e in itertools.pairwise(route.nodes)}
+    out = []
+    for name in names:
+        edges = segment_edges(g, name)
+        network = sum(g[u][v]["length"] for u, v in edges)
+        used = sum(g[u][v]["length"] for u, v in edges if frozenset((u, v)) in on_route)
+        out.append(SegmentUse(name, used, network))
+    return out
+
+
+def _dist(g: nx.Graph, a: int, b: int) -> float:
+    return haversine(g.nodes[a]["pos"], g.nodes[b]["pos"])
+
+
+def _nearest_pair(g: nx.Graph, a: Iterable[int], b: Iterable[int]) -> tuple[int, int]:
+    pairs = itertools.product(a, b)
+    return min(pairs, key=lambda p: _dist(g, *p))
+
+
+def required_route(
+    g: nx.Graph, start: int, names: Sequence[str], route_type: str, end: int | None = None
+) -> Route:
+    """A route along every named trail, in the order given.
+
+    Each trail is the connected piece of it nearest the previous one (the start, for the first).
+    It is entered at its node nearest the previous exit and followed to its node nearest the
+    next trail (the finish, for the last); an out-and-back turns at the last trail's far end.
+    """
+    if route_type == "point-to-point" and end is None:
+        raise ValueError("point-to-point needs an end point")
+    warnings: list[str] = []
+    pieces: list[tuple[str, nx.Graph]] = []
+    prev_nodes: list[int] = [start]
+    for name in names:
+        edges = segment_edges(g, name)
+        if not edges:
+            warnings.append(f"required segment '{name}' not found in OSM near the start; skipped")
+            continue
+        found = [
+            g.edge_subgraph([e for e in edges if e[0] in c])
+            for c in nx.connected_components(nx.Graph(edges))
+        ]
+        piece = min(found, key=lambda p: _dist(g, *_nearest_pair(g, prev_nodes, p)))
+        pieces.append((name, piece))
+        prev_nodes = list(piece)
+
+    finish = start if route_type == "loop" else end
+    nodes = [start]
+    for i, (name, piece) in enumerate(pieces):
+        entry = min(piece, key=lambda n: _dist(g, nodes[-1], n))
+        if i + 1 < len(pieces):
+            exit_, _ = _nearest_pair(g, piece, pieces[i + 1][1])
+        elif finish is not None:
+            exit_ = min(piece, key=lambda n: _dist(g, finish, n))
+        else:
+            exit_ = entry
+        if exit_ == entry:  # out-and-back turnaround, or the next trail joins where this one does
+            along = nx.single_source_dijkstra_path_length(piece, entry, weight="length")
+            exit_ = max(along, key=lambda n: along[n])
+        try:
+            nodes += shortest(g, nodes[-1], entry)[1:]
+        except nx.NetworkXNoPath:
+            warnings.append(f"required segment '{name}' is not connected to the route; skipped")
+            continue
+        nodes += shortest(piece, entry, exit_, "length")[1:]
+    if finish is not None:
+        nodes += shortest(g, nodes[-1], finish)[1:]
+    else:
+        nodes += nodes[-2::-1]
+    if len(nodes) < 2:
+        raise ValueError("none of the required segments could be reached")
+    route = route_from_nodes(g, nodes, "required segments")
+    route.warnings = warnings
+    return route

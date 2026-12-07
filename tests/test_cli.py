@@ -92,3 +92,28 @@ def test_signed_area_orientation() -> None:
     square = [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)]  # (lat, lon): E, N, W = ccw
     assert planner.signed_area(square) > 0
     assert planner.signed_area(square[::-1]) < 0
+
+
+def test_unused_segment_warns_and_names_the_fix(run) -> None:
+    args = [*LOOP, "--segment-name", "Sabercat Creek Trail", "--no-brouter", "--json"]
+    code, out = run(args, None)
+    assert code == 0
+    s = json.loads(out)
+    assert s["strayed"] and s["segments"][0]["name"] == "Sabercat Creek Trail"
+    assert not s["segments"][0]["used"]
+    assert "missing Sabercat Creek Trail" in s["warnings"][0]
+    assert "--require-segments" in s["warnings"][0]
+
+
+def test_require_segments_routes_through_them(run) -> None:
+    args = [*OAB, "--segment-name", "Hidden Valley Trail", "--require-segments", "--no-brouter"]
+    code, out = run([*args, "--json"], None)
+    assert code == 0
+    s = json.loads(out)
+    assert s["strategy"] == "required segments" and s["require_segments"]
+    assert s["segments"][0]["used"]
+
+
+def test_require_segments_needs_names(run) -> None:
+    code, _ = run([*OAB, "--require-segments", "--no-brouter"], None)
+    assert code == cli.EXIT_ERROR
