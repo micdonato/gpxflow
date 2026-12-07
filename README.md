@@ -1,5 +1,97 @@
 # gpxflow
 
-Open trail planning with OpenStreetMap: rebuild a hiking route as GPX from OSM data, routed with BRouter.
+Turn a trail you found on AllTrails into a GPX for [Organic Maps](https://organicmaps.app/),
+built entirely from open data: OpenStreetMap for the paths, BRouter for the track and its
+elevation.
 
-Work in progress.
+AllTrails' MCP gives names, stats and description text, but no coordinates. So gpxflow finds
+the trailhead and summits in OSM **by name**, picks a route through the OSM path network that
+matches AllTrails' length, and uses AllTrails' length and gain only to check the result.
+
+## Install
+
+Python 3.11+, [uv](https://docs.astral.sh/uv/):
+
+```sh
+uv tool install .        # or: uv run gpxflow … inside the repo
+```
+
+## Use
+
+```sh
+# 1. find the trailhead and summit
+gpxflow resolve "Stanford Avenue Staging Area" --area "Mission Peak Regional Preserve" --kind trailhead
+gpxflow resolve "Mission Peak" --area "Mission Peak Regional Preserve" --kind peak --max-ele 767
+
+# 2. build the GPX
+gpxflow build --name "Mission Peak Loop from Stanford Avenue Staging Area" \
+  --start 37.50434,-121.90866 --start-name "Stanford Avenue Staging Area" \
+  --type loop --length 9817 --gain 654 --max-ele 767 -o ~/hikes
+```
+
+```
+wrote ~/hikes/mission-peak-loop-from-stanford-avenue-staging-area.gpx
+geometry: brouter (loop via node 433553174 (reuse penalty x10))
+length: 9668 m vs 9817 m  (-149 m, -1.5%, ±10%) ok
+gain: 678 m vs 654 m  (+24 m, +3.6%, ±20%) ok
+BRouter filtered ascend: 639 m
+loop direction: counter-clockwise (arbitrary: AllTrails doesn't say)
+```
+
+Open the GPX on your phone, or share it to Organic Maps: the track and the trailhead and
+summit waypoints import as a bookmark list.
+
+`build` options: `--end LAT,LON` (point-to-point), `--via LAT,LON`, `--anchor LAT,LON`,
+`--anchor-name NAME`, `--segment-name NAME` (trails to favour), `--json` (machine-readable
+summary), `--strict` (exit 2 if length misses ±10 % or gain ±20 %), `--debug DIR` (GeoJSON
+layers for geojson.io), `--no-brouter` (graph geometry, no elevation).
+
+### With Claude Code
+
+The `trail-planner` skill in `.claude/skills/` drives the whole flow from a request like
+"a 10 km loop near Fremont with a summit": AllTrails search, name extraction, `resolve`,
+`build`, and a conditions brief where every item carries its source and date. It needs the
+AllTrails MCP:
+
+```sh
+claude mcp add alltrails --transport http https://www.alltrails.com/mcp
+```
+
+## How it works
+
+1. **Fetch** walkable ways, hiking relations and POIs from Overpass around the start.
+2. **Graph** them (networkx); ways whose name matches the trail or a hinted segment cost half.
+3. **Candidates**: shortest paths through anchors (named POIs, the peak near AllTrails' max
+   elevation, or sampled nodes at the right distance). Loops come back a different way by
+   penalising the outbound edges. Scored on length error, name match and retracing.
+4. **Render** the best candidates with BRouter, waypoints at edge midpoints every ~400 m so it
+   can't take a sibling path. If BRouter's track strays more than 50 m from the graph route, or
+   BRouter is down, the graph geometry is used instead, without elevation.
+5. **Validate** length (±10 %) and gain (±20 %, 5 m hysteresis), and write GPX 1.1 with OSM
+   attribution.
+
+## Configuration
+
+Defaults, then `~/.config/gpxflow/config.toml`, then `GPXFLOW_*` environment variables:
+`overpass_url`, `nominatim_url`, `brouter_url`, `brouter_profile` (`hiking-mountain`),
+`contact`, `cache_dir`, `cache_ttl`, `timeout`, `max_retries`.
+
+**If you fork this, set `contact`** (`GPXFLOW_CONTACT`) to your own URL or email: it goes in
+the User-Agent, and the OSM services' usage policies require a way to reach whoever runs the
+client. Responses are cached on disk for a week; Nominatim is limited to one request a second.
+
+Public BRouter is a volunteer service. To run your own, see
+[docs/self-host-brouter.md](docs/self-host-brouter.md).
+
+## Development
+
+```sh
+uv run pytest            # offline: network access fails the test
+uv run ruff check && uv run ruff format --check
+```
+
+Fixtures are recorded with `scripts/record_fixtures.py`.
+
+## Licence
+
+MIT. Map data © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/).
