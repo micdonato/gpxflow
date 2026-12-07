@@ -91,3 +91,17 @@ def test_elevation_gain_hysteresis() -> None:
     assert elevation_gain([100, 102, 101, 103, 102, 104]) == 0  # noise under threshold
     assert elevation_gain([100, 110, 105, 120]) == pytest.approx(25)
     assert elevation_gain([None, 100, 106]) == pytest.approx(6)
+
+
+def test_http_retries_invalid_body_and_does_not_cache_it(tmp_path: Path) -> None:
+    from trail2gpx.overpass import check_payload
+
+    cfg = Config(cache_dir=tmp_path, cache_ttl=3600)
+    bodies = iter([b"<html>busy</html>", b'{"elements": []}'])
+    client = HttpClient(
+        cfg,
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, content=next(bodies))),
+        sleep=lambda s: None,
+    )
+    assert client.post("https://op/x", {"data": "q"}, validate=check_payload) == b'{"elements": []}'
+    assert check_payload(b'{"remark": "runtime error: timeout"}')

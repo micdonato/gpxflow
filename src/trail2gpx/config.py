@@ -30,7 +30,7 @@ class Config:
     # Seconds; 0 disables the cache.
     cache_ttl: int = 7 * 24 * 3600
     timeout: float = 90.0
-    max_retries: int = 5
+    max_retries: int = 7
 
     @property
     def user_agent(self) -> str:

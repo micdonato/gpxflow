@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
@@ -66,7 +67,9 @@ class HttpClient:
         params: dict[str, str] | None = None,
         data: dict[str, str] | None = None,
         use_cache: bool = True,
+        validate: Callable[[bytes], str | None] | None = None,
     ) -> bytes:
+        """`validate` returns an error message for a bad 200 body (retried, never cached)."""
         full_url = str(httpx.URL(url, params=params)) if params else url
         body = "&".join(f"{k}={v}" for k, v in sorted(data.items())) if data else None
         key = DiskCache.key(method, full_url, body)
@@ -92,13 +95,20 @@ class HttpClient:
             if resp.status_code >= 400:
                 snippet = resp.text[:300].strip()
                 raise ServiceError(f"{method} {url} -> HTTP {resp.status_code}: {snippet}")
+            problem = validate(resp.content) if validate else None
+            if problem:
+                if attempt == self.config.max_retries:
+                    raise ServiceError(f"{method} {url}: {problem}")
+                self._sleep(delay)
+                delay *= 2
+                continue
             if use_cache:
                 self.cache.set(key, resp.content)
             return resp.content
         raise ServiceError(f"{method} {url}: gave up after {self.config.max_retries} attempts")
 
-    def get(self, url: str, params: dict[str, str] | None = None, **kw: bool) -> bytes:
+    def get(self, url: str, params: dict[str, str] | None = None, **kw: Any) -> bytes:
         return self.request("GET", url, params=params, **kw)
 
-    def post(self, url: str, data: dict[str, str], **kw: bool) -> bytes:
+    def post(self, url: str, data: dict[str, str], **kw: Any) -> bytes:
         return self.request("POST", url, data=data, **kw)
