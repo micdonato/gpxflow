@@ -72,6 +72,25 @@ def point_along(points: Sequence[LatLon], distance: float) -> LatLon:
     return points[-1]
 
 
+def resample(points: Sequence[LatLon], spacing: float) -> list[LatLon]:
+    """Points every `spacing` metres along the polyline, always keeping both ends."""
+    if len(points) < 2:
+        return list(points)
+    out = [points[0]]
+    need = spacing  # distance still to travel before the next sample
+    for p, q in itertools.pairwise(points):
+        seg = haversine(p, q)
+        pos = 0.0
+        while seg - pos >= need:
+            pos += need
+            out.append(interpolate(p, q, pos / seg))
+            need = spacing
+        need -= seg - pos
+    if out[-1] != points[-1]:
+        out.append(points[-1])
+    return out
+
+
 def bbox_around(center: LatLon, radius_m: float) -> tuple[float, float, float, float]:
     """(south, west, north, east) box of half-size radius_m around center."""
     dlat = radius_m / EARTH_RADIUS_M * 180 / math.pi
