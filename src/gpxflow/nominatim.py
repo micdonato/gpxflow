@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from trail2gpx.http import HttpClient
+from gpxflow.http import HttpClient
 
 
 @dataclass

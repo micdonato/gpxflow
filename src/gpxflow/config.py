@@ -1,4 +1,4 @@
-"""Configuration: defaults, then ~/.config/trail2gpx/config.toml, then TRAIL2GPX_* env vars."""
+"""Configuration: defaults, then ~/.config/gpxflow/config.toml, then GPXFLOW_* env vars."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import tomllib
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
-DEFAULT_CONTACT = "https://github.com/micdonato/trail2gpx"
+DEFAULT_CONTACT = "https://github.com/micdonato/gpxflow"
 
 
 def _xdg(var: str, fallback: str) -> Path:
@@ -15,7 +15,7 @@ def _xdg(var: str, fallback: str) -> Path:
 
 
 def default_config_path() -> Path:
-    return _xdg("XDG_CONFIG_HOME", ".config") / "trail2gpx" / "config.toml"
+    return _xdg("XDG_CONFIG_HOME", ".config") / "gpxflow" / "config.toml"
 
 
 @dataclass(frozen=True)
@@ -26,7 +26,7 @@ class Config:
     brouter_profile: str = "hiking-mountain"
     # Shown in the User-Agent so service operators can reach the project.
     contact: str = DEFAULT_CONTACT
-    cache_dir: Path = field(default_factory=lambda: _xdg("XDG_CACHE_HOME", ".cache") / "trail2gpx")
+    cache_dir: Path = field(default_factory=lambda: _xdg("XDG_CACHE_HOME", ".cache") / "gpxflow")
     # Seconds; 0 disables the cache.
     cache_ttl: int = 7 * 24 * 3600
     timeout: float = 90.0
@@ -34,9 +34,9 @@ class Config:
 
     @property
     def user_agent(self) -> str:
-        from trail2gpx import __version__
+        from gpxflow import __version__
 
-        return f"trail2gpx/{__version__} (+{self.contact})"
+        return f"gpxflow/{__version__} (+{self.contact})"
 
 
 def _coerce(name: str, raw: object) -> object:
@@ -64,7 +64,7 @@ def load_config(path: Path | None = None, env: dict[str, str] | None = None) -> 
             raise ValueError(f"{path}: unknown config keys: {', '.join(sorted(unknown))}")
         values.update(data)
     for name in names:
-        key = f"TRAIL2GPX_{name.upper()}"
+        key = f"GPXFLOW_{name.upper()}"
         if env.get(key):
             values[name] = env[key]
     return replace(Config(), **{k: _coerce(k, v) for k, v in values.items()})

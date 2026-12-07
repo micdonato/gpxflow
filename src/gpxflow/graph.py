@@ -15,9 +15,9 @@ from dataclasses import dataclass, field
 
 import networkx as nx
 
-from trail2gpx.geo import LatLon, haversine
-from trail2gpx.match import best_similarity
-from trail2gpx.overpass import ROAD_HIGHWAYS, OsmData
+from gpxflow.geo import LatLon, haversine
+from gpxflow.match import best_similarity
+from gpxflow.overpass import ROAD_HIGHWAYS, OsmData
 
 NAME_MATCH = 85.0
 MATCH_FACTOR = 0.5

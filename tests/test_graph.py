@@ -7,9 +7,9 @@ import networkx as nx
 import pytest
 from conftest import load_fixture
 
-from trail2gpx import graph, overpass
-from trail2gpx.match import parse_trail_name
-from trail2gpx.overpass import OsmData, Way
+from gpxflow import graph, overpass
+from gpxflow.match import parse_trail_name
+from gpxflow.overpass import OsmData, Way
 
 TRAILHEAD = (37.50434, -121.90866)  # Stanford Avenue Staging Area parking (OSM)
 SUMMIT = (37.51255, -121.88091)  # Mission Peak (OSM node 358770877)

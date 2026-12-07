@@ -5,16 +5,16 @@ from pathlib import Path
 import httpx
 import pytest
 
-from trail2gpx.cache import DiskCache
-from trail2gpx.config import Config, load_config
-from trail2gpx.geo import elevation_gain, hausdorff, haversine, path_length, point_along
-from trail2gpx.http import HttpClient, ServiceError
+from gpxflow.cache import DiskCache
+from gpxflow.config import Config, load_config
+from gpxflow.geo import elevation_gain, hausdorff, haversine, path_length, point_along
+from gpxflow.http import HttpClient, ServiceError
 
 
 def test_config_layers(tmp_path: Path) -> None:
     cfg_file = tmp_path / "config.toml"
     cfg_file.write_text('brouter_url = "http://homelab:17777/brouter"\ncache_ttl = 60\n')
-    cfg = load_config(cfg_file, env={"TRAIL2GPX_CACHE_TTL": "5"})
+    cfg = load_config(cfg_file, env={"GPXFLOW_CACHE_TTL": "5"})
     assert cfg.brouter_url == "http://homelab:17777/brouter"
     assert cfg.cache_ttl == 5  # env wins over file
     assert cfg.overpass_url == Config().overpass_url
@@ -50,7 +50,7 @@ def test_http_retries_on_429_and_sends_user_agent(config: Config) -> None:
     assert client.get("https://api.example/x") == b"ok"
     assert len(calls) == 2
     assert 3.0 in sleeps
-    assert calls[0].headers["User-Agent"].startswith("trail2gpx/")
+    assert calls[0].headers["User-Agent"].startswith("gpxflow/")
     assert "https://example.org/test" in calls[0].headers["User-Agent"]
 
 
@@ -94,7 +94,7 @@ def test_elevation_gain_hysteresis() -> None:
 
 
 def test_http_retries_invalid_body_and_does_not_cache_it(tmp_path: Path) -> None:
-    from trail2gpx.overpass import check_payload
+    from gpxflow.overpass import check_payload
 
     cfg = Config(cache_dir=tmp_path, cache_ttl=3600)
     bodies = iter([b"<html>busy</html>", b'{"elements": []}'])

@@ -6,8 +6,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from trail2gpx.geo import LatLon
-from trail2gpx.http import HttpClient
+from gpxflow.geo import LatLon
+from gpxflow.http import HttpClient
 
 TRAIL_HIGHWAYS = ("path", "footway", "track", "bridleway", "steps", "pedestrian", "cycleway")
 # Roads are fetched so trailheads in parking lots connect to the trail network; penalised later.

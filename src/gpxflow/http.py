@@ -9,8 +9,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from trail2gpx.cache import DiskCache
-from trail2gpx.config import Config
+from gpxflow.cache import DiskCache
+from gpxflow.config import Config
 
 RETRY_STATUS = {429, 502, 503, 504}
 # Minimum seconds between requests to the same host (Nominatim policy: max 1 req/s).

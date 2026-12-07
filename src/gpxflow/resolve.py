@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from trail2gpx import nominatim, overpass
-from trail2gpx.geo import LatLon, bbox_around, haversine
-from trail2gpx.http import HttpClient
-from trail2gpx.match import similarity
+from gpxflow import nominatim, overpass
+from gpxflow.geo import LatLon, bbox_around, haversine
+from gpxflow.http import HttpClient
+from gpxflow.match import similarity
 
 KINDS: dict[str, set[str]] = {
     "trailhead": {"trailhead", "parking"},

@@ -12,9 +12,9 @@ import argparse
 import json
 from pathlib import Path
 
-from trail2gpx import overpass
-from trail2gpx.config import load_config
-from trail2gpx.http import HttpClient
+from gpxflow import overpass
+from gpxflow.config import load_config
+from gpxflow.http import HttpClient
 
 FIXTURES = Path(__file__).resolve().parent.parent / "tests" / "fixtures"
 

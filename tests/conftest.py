@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from trail2gpx.config import Config
+from gpxflow.config import Config
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

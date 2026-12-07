@@ -3,9 +3,9 @@ from __future__ import annotations
 import pytest
 from conftest import load_fixture
 
-from trail2gpx import nominatim, overpass
-from trail2gpx.match import normalize, parse_trail_name, similarity
-from trail2gpx.resolve import rank_pois
+from gpxflow import nominatim, overpass
+from gpxflow.match import normalize, parse_trail_name, similarity
+from gpxflow.resolve import rank_pois
 
 
 @pytest.mark.parametrize(
