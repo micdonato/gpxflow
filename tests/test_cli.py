@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import gpxpy
+import httpx
+import pytest
+from conftest import FIXTURES
+
+from gpxflow import cli, planner
+from gpxflow.config import Config
+from gpxflow.http import HttpClient
+
+MP = FIXTURES / "mission-peak"
+TRAILHEAD = "37.50434,-121.90866"
+LOOP = ["--name", "Mission Peak Loop from Stanford Avenue Staging Area", "--type", "loop",
+        "--length", "9817", "--gain", "654", "--max-ele", "767"]  # fmt: skip
+OAB = ["--name", "Mission Peak via Hidden Valley Trail", "--type", "out-and-back",
+       "--length", "10139", "--gain", "648", "--anchor-name", "Mission Peak"]  # fmt: skip
+
+
+def _handler(brouter: str | None):
+    def handle(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "interpreter" in url:
+            return httpx.Response(200, content=(MP / "overpass.json").read_bytes())
+        if "brouter" in url and brouter:
+            return httpx.Response(200, content=(MP / f"brouter_{brouter}.json").read_bytes())
+        return httpx.Response(500)
+
+    return handle
+
+
+@pytest.fixture
+def run(monkeypatch: pytest.MonkeyPatch, config: Config, tmp_path: Path, capsys):
+    def go(args: list[str], brouter: str | None) -> tuple[int, str]:
+        def client(_cfg: Config) -> HttpClient:
+            transport = httpx.MockTransport(_handler(brouter))
+            return HttpClient(config, transport=transport, sleep=lambda s: None)
+
+        monkeypatch.setattr(cli, "HttpClient", client)
+        code = cli.main(["build", "--start", TRAILHEAD, "-o", str(tmp_path), *args])
+        return code, capsys.readouterr().out
+
+    return go
+
+
+@pytest.mark.parametrize(("args", "kind"), [(LOOP, "loop"), (OAB, "out-and-back")])
+def test_build_end_to_end(run, tmp_path: Path, args: list[str], kind: str) -> None:
+    code, out = run([*args, "--json", "--strict"], kind)
+    s = json.loads(out)
+    assert code == 0 and s["source"] == "brouter" and s["validation"]["ok"]
+    assert abs(s["validation"]["length"]["relative"]) < 0.03
+    assert abs(s["validation"]["gain"]["relative"]) < 0.10
+    assert any(a["kind"] == "peak" for a in s["anchors"])
+    assert (s["direction"] is not None) == (kind == "loop")
+    doc = gpxpy.parse(Path(s["gpx"]).read_text())
+    assert len(doc.tracks[0].segments[0].points) > 100
+    assert doc.waypoints[0].name == "Trailhead"
+    assert all(p.elevation is not None for p in doc.tracks[0].segments[0].points)
+
+
+def test_build_falls_back_without_brouter(run) -> None:
+    code, out = run([*LOOP, "--strict"], None)
+    assert code == 0  # gain unvalidated is a warning, not a miss
+    assert "geometry: graph" in out and "gain: n/a" in out
+    assert "gain not validated" in out
+
+
+def test_strict_exits_2_on_miss(run) -> None:
+    args = [a if a != "9817" else "14000" for a in LOOP]
+    code, out = run([*args, "--strict", "--no-brouter"], None)
+    assert code == cli.EXIT_MISS and "MISS" in out
+
+
+def test_debug_layers(run, tmp_path: Path) -> None:
+    code, _ = run([*OAB, "--debug", str(tmp_path / "dbg")], "out-and-back")
+    assert code == 0
+    names = sorted(p.name for p in (tmp_path / "dbg").iterdir())
+    assert names == ["brouter.geojson", "candidates.geojson", "graph.geojson", "ways.geojson"]
+    cands = json.loads((tmp_path / "dbg" / "candidates.geojson").read_text())
+    assert sum(f["properties"]["chosen"] for f in cands["features"]) == 1
+
+
+def test_point_to_point_needs_end(run, capsys) -> None:
+    code, _ = run(["--name", "X", "--type", "point-to-point", "--length", "5000"], None)
+    assert code == cli.EXIT_ERROR
+
+
+def test_signed_area_orientation() -> None:
+    square = [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)]  # (lat, lon): E, N, W = ccw
+    assert planner.signed_area(square) > 0
+    assert planner.signed_area(square[::-1]) < 0

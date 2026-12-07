@@ -1,0 +1,257 @@
+"""`build` orchestration: OSM fetch → graph → candidates → BRouter → validation → GPX."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Any
+
+import networkx as nx
+
+from gpxflow import brouter, gpx, graph, overpass
+from gpxflow.brouter import Track
+from gpxflow.geo import LatLon, haversine, interpolate
+from gpxflow.graph import Route
+from gpxflow.http import HttpClient
+from gpxflow.match import parse_trail_name
+from gpxflow.overpass import OsmData
+from gpxflow.resolve import rank_pois
+from gpxflow.validate import Validation, validate
+
+ROUTE_TYPES = ("loop", "out-and-back", "point-to-point")
+NETWORK_RADIUS_FACTOR = 0.6  # of target length: a loop or O&B never strays further than L/2
+MIN_NETWORK_RADIUS_M = 1500.0
+ANCHOR_NAME_MATCH = 85.0
+PEAK_ELE_TOLERANCE_M = 50.0
+SAME_ANCHOR_M = 100.0
+TOP_CANDIDATES = 3
+
+
+class PlanError(RuntimeError):
+    """No route could be planned from the inputs."""
+
+
+@dataclass
+class Request:
+    name: str
+    start: LatLon
+    route_type: str
+    target_length: float
+    target_gain: float | None = None
+    start_name: str | None = None
+    end: LatLon | None = None
+    vias: list[LatLon] = field(default_factory=list)
+    anchors: list[LatLon] = field(default_factory=list)
+    anchor_names: list[str] = field(default_factory=list)
+    segment_names: list[str] = field(default_factory=list)
+    max_ele: float | None = None
+    use_brouter: bool = True
+    top: int = TOP_CANDIDATES
+
+    def __post_init__(self) -> None:
+        if self.route_type not in ROUTE_TYPES:
+            raise PlanError(f"route type must be one of {', '.join(ROUTE_TYPES)}")
+        if (self.route_type == "point-to-point") != (self.end is not None):
+            raise PlanError("--end is required for point-to-point, and only for it")
+        if self.target_length <= 0:
+            raise PlanError("target length must be positive")
+
+    @property
+    def names(self) -> list[str]:
+        return [*parse_trail_name(self.name).all_names, *self.segment_names]
+
+
+@dataclass
+class Anchor:
+    name: str
+    point: LatLon
+    kind: str = "anchor"
+    ele: float | None = None
+    node: int | None = None
+
+
+@dataclass
+class Plan:
+    request: Request
+    data: OsmData
+    graph: nx.Graph
+    candidates: list[Route]
+    route: Route
+    track: Track
+    anchors: list[Anchor]
+    validation: Validation
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def direction(self) -> str | None:
+        """'clockwise' / 'counter-clockwise' for loops, else None."""
+        if self.request.route_type != "loop":
+            return None
+        return "clockwise" if signed_area(self.track.points) < 0 else "counter-clockwise"
+
+
+def network_area(req: Request) -> tuple[LatLon, float]:
+    radius = max(MIN_NETWORK_RADIUS_M, NETWORK_RADIUS_FACTOR * req.target_length)
+    if req.end is None:
+        return req.start, radius
+    # Any point p of a start→end route of length L has d(mid, p) <= L/2.
+    half = haversine(req.start, req.end) / 2
+    return interpolate(req.start, req.end, 0.5), max(radius, half + MIN_NETWORK_RADIUS_M)
+
+
+def fetch_network(client: HttpClient, req: Request) -> OsmData:
+    center, radius = network_area(req)
+    return overpass.parse(overpass.fetch(client, overpass.network_query(center, radius)))
+
+
+def _snap(g: nx.Graph, point: LatLon, what: str) -> int:
+    node, dist = graph.snap(g, point)
+    if dist > graph.MAX_SNAP_M:
+        raise PlanError(
+            f"{what} is {dist:.0f} m from the nearest trail (limit {graph.MAX_SNAP_M:.0f} m)"
+        )
+    return node
+
+
+def find_anchors(data: OsmData, req: Request, warnings: list[str]) -> list[Anchor]:
+    found: list[Anchor] = []
+
+    def add(a: Anchor) -> None:
+        if all(haversine(a.point, b.point) > SAME_ANCHOR_M for b in found):
+            found.append(a)
+
+    for i, p in enumerate(req.anchors, 1):
+        add(Anchor(f"Anchor {i}" if len(req.anchors) > 1 else "Anchor", p))
+    for name in req.anchor_names:
+        hits = rank_pois(name, data, min_score=ANCHOR_NAME_MATCH)
+        if not hits:
+            warnings.append(f"anchor '{name}' not found in the OSM data around the start")
+            continue
+        c = hits[0]
+        add(Anchor(c.name, (c.lat, c.lon), c.kind, c.ele))
+    if req.max_ele is not None:
+        peaks = [
+            p
+            for p in data.pois
+            if p.kind == "peak"
+            and p.ele is not None
+            and abs(p.ele - req.max_ele) <= PEAK_ELE_TOLERANCE_M
+        ]
+        if peaks:
+            best = min(peaks, key=lambda p: abs(p.ele - req.max_ele))  # type: ignore[operator]
+            add(Anchor(best.name or "Summit", best.latlon, "peak", best.ele))
+    return found
+
+
+def render(client: HttpClient, req: Request, routes: list[Route]) -> tuple[Route, Track, list[str]]:
+    """First of the top candidates that BRouter renders faithfully, else graph geometry."""
+    if not req.use_brouter:
+        return routes[0], brouter.graph_track(routes[0], "BRouter disabled (--no-brouter)"), []
+    rejected: list[str] = []
+    first: Track | None = None
+    for i, route in enumerate(routes[: req.top], 1):
+        track = brouter.render(client, route)
+        if track.source == "brouter":
+            notes = [f"candidate {i} used; better-scored ones rejected: {'; '.join(rejected)}"]
+            return route, track, notes if rejected else []
+        first = first or track
+        rejected.append(f"#{i} {track.warnings[0]}" if track.warnings else f"#{i}")
+        if track.deviation is None:  # BRouter itself failed: don't hammer it again
+            break
+    assert first is not None
+    return routes[0], first, []
+
+
+def plan(client: HttpClient, req: Request, data: OsmData | None = None) -> Plan:
+    if data is None:
+        data = fetch_network(client, req)
+    g = graph.main_component(graph.build_graph(data, req.names))
+    if g.number_of_nodes() == 0:
+        raise PlanError("no walkable ways found around the start")
+    warnings: list[str] = []
+    start = _snap(g, req.start, "start")
+    end = _snap(g, req.end, "end") if req.end else None
+    vias = [_snap(g, v, f"via {i}") for i, v in enumerate(req.vias, 1)]
+    anchors = find_anchors(data, req, warnings)
+    for a in list(anchors):
+        node, dist = graph.snap(g, a.point)
+        if dist > graph.MAX_SNAP_M:
+            warnings.append(f"anchor '{a.name}' is {dist:.0f} m off-trail; ignored")
+            anchors.remove(a)
+        else:
+            a.node = node
+
+    routes = graph.rank(
+        graph.candidates(
+            g,
+            start,
+            req.target_length,
+            req.route_type,
+            anchors=[a.node for a in anchors if a.node is not None],
+            vias=vias,
+            end=end,
+        )
+    )
+    if not routes:
+        raise PlanError("no candidate route connects the start to the anchors")
+    route, track, notes = render(client, req, routes)
+    warnings += notes + route.warnings + track.warnings
+    result = validate(track, req.target_length, req.target_gain)
+    if result.gain.actual is None and req.target_gain is not None:
+        warnings.append("no elevation data: gain not validated")
+    return Plan(req, data, g, routes, route, track, anchors, result, warnings)
+
+
+def signed_area(points: list[LatLon]) -> float:
+    """Shoelace area in degree units, lon as x: positive = counter-clockwise."""
+    lat0 = math.radians(points[0][0]) if points else 0.0
+    s = 0.0
+    for (y1, x1), (y2, x2) in zip(points, points[1:] + points[:1], strict=True):
+        s += x1 * math.cos(lat0) * y2 - x2 * math.cos(lat0) * y1
+    return s / 2
+
+
+def waypoints(p: Plan) -> list[gpx.Waypoint]:
+    req = p.request
+    wps = [gpx.Waypoint(p.track.points[0], req.start_name or "Trailhead", "trailhead")]
+    wps += [gpx.Waypoint(a.point, a.name, a.kind, a.ele) for a in p.anchors]
+    if req.end is not None:
+        wps.append(gpx.Waypoint(p.track.points[-1], "End", "trailhead"))
+    return wps
+
+
+def _fmt(m: float | None, unit: str = "m") -> str:
+    return "n/a" if m is None else f"{m:.0f} {unit}"
+
+
+def description(p: Plan) -> str:
+    v = p.validation
+    lines = [
+        f"{p.request.route_type}; geometry: {p.track.source} ({p.route.strategy}).",
+        f"Length {_fmt(v.length.actual)} vs AllTrails {_fmt(v.length.target)}; "
+        f"gain {_fmt(v.gain.actual)} vs {_fmt(v.gain.target)}.",
+    ]
+    if p.direction:
+        lines.append(f"Loop runs {p.direction}; direction is arbitrary (AllTrails doesn't say).")
+    lines += p.warnings
+    return "\n".join(lines)
+
+
+def summary(p: Plan, gpx_path: str | None = None) -> dict[str, Any]:
+    return {
+        "name": p.request.name,
+        "route_type": p.request.route_type,
+        "gpx": gpx_path,
+        "source": p.track.source,
+        "strategy": p.route.strategy,
+        "direction": p.direction,
+        "deviation_m": p.track.deviation,
+        "match_fraction": round(p.route.match_fraction, 3),
+        "reuse_fraction": round(p.route.reuse_fraction, 3),
+        "anchors": [
+            {"name": a.name, "lat": a.point[0], "lon": a.point[1], "kind": a.kind, "ele": a.ele}
+            for a in p.anchors
+        ],
+        "validation": p.validation.as_dict(),
+        "warnings": p.warnings,
+    }

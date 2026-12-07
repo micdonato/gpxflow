@@ -1,22 +1,147 @@
-"""Command-line entry point."""
+"""gpxflow: OSM + BRouter trail planner that writes GPX for Organic Maps."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+from pathlib import Path
 
-from gpxflow import __version__
+from gpxflow import __version__, gpx, planner
+from gpxflow.config import load_config
+from gpxflow.geo import LatLon
+from gpxflow.http import HttpClient, ServiceError
+from gpxflow.resolve import resolve
+from gpxflow.validate import Metric
+
+EXIT_ERROR = 1
+EXIT_MISS = 2
+
+
+def latlon(text: str) -> LatLon:
+    try:
+        lat, lon = (float(x) for x in text.split(","))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected LAT,LON, got {text!r}") from None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise argparse.ArgumentTypeError(f"out of range: {text!r}")
+    return lat, lon
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="gpxflow", description=__doc__)
     parser.add_argument("--version", action="version", version=f"gpxflow {__version__}")
+    parser.add_argument("--config", type=Path, help="config.toml (default: XDG config dir)")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    r = sub.add_parser("resolve", help="find coordinates for a named place in OSM")
+    r.add_argument("query")
+    r.add_argument("--area", help="park / area name to search inside")
+    r.add_argument("--near", type=latlon, metavar="LAT,LON")
+    r.add_argument("--radius", type=float, default=15_000, help="metres around --near")
+    r.add_argument("--kind", choices=("trailhead", "peak", "poi"))
+    r.add_argument("--max-ele", type=float, help="AllTrails max elevation, metres")
+    r.add_argument("--limit", type=int, default=8)
+    r.add_argument("--json", action="store_true")
+
+    b = sub.add_parser("build", help="plan a route and write GPX")
+    b.add_argument("--name", required=True, help="trail name (AllTrails)")
+    b.add_argument("--start", type=latlon, required=True, metavar="LAT,LON")
+    b.add_argument("--start-name", help="trailhead name for the GPX waypoint")
+    b.add_argument("--type", dest="route_type", required=True, choices=planner.ROUTE_TYPES)
+    b.add_argument("--length", type=float, required=True, help="target length, metres")
+    b.add_argument("--gain", type=float, help="target elevation gain, metres")
+    b.add_argument("--end", type=latlon, metavar="LAT,LON", help="point-to-point only")
+    b.add_argument("--via", type=latlon, action="append", default=[], metavar="LAT,LON")
+    b.add_argument("--anchor", type=latlon, action="append", default=[], metavar="LAT,LON")
+    b.add_argument("--anchor-name", action="append", default=[], help="POI name to pass through")
+    b.add_argument("--segment-name", action="append", default=[], help="trail name to favour")
+    b.add_argument("--max-ele", type=float, help="AllTrails max elevation, metres")
+    b.add_argument("-o", "--output", type=Path, help="GPX file or directory (default: .)")
+    b.add_argument("--strict", action="store_true", help="exit 2 if length or gain misses")
+    b.add_argument("--debug", type=Path, metavar="DIR", help="write GeoJSON layers here")
+    b.add_argument("--json", action="store_true")
+    b.add_argument("--no-brouter", action="store_true", help="graph geometry, no elevation")
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
-    build_parser().parse_args(argv)
+def cmd_resolve(args: argparse.Namespace, client: HttpClient) -> int:
+    cands = resolve(
+        client, args.query, area=args.area, near=args.near, radius_m=args.radius,
+        kind=args.kind, max_ele=args.max_ele, limit=args.limit,
+    )  # fmt: skip
+    if args.json:
+        print(json.dumps([c.as_dict() for c in cands], indent=2))
+        return 0
+    if not cands:
+        print("no match", file=sys.stderr)
+        return EXIT_ERROR
+    for c in cands:
+        ele = f"  ele {c.ele:.0f}" if c.ele is not None else ""
+        print(f"{c.score:5.1f}  {c.lat:.5f},{c.lon:.5f}  {c.kind:<12} {c.name}{ele}  [{c.osm}]")
     return 0
+
+
+def _delta(m: Metric) -> str:
+    if m.actual is None:
+        return f"{m.name}: n/a (target {m.target:.0f} m)" if m.target else f"{m.name}: n/a"
+    if m.target is None:
+        return f"{m.name}: {m.actual:.0f} m (no target)"
+    flag = "ok" if m.ok else "MISS"
+    return (f"{m.name}: {m.actual:.0f} m vs {m.target:.0f} m  "
+            f"({m.delta:+.0f} m, {m.relative:+.1%}, ±{m.tolerance:.0%}) {flag}")  # fmt: skip
+
+
+def cmd_build(args: argparse.Namespace, client: HttpClient) -> int:
+    req = planner.Request(
+        name=args.name, start=args.start, route_type=args.route_type,
+        target_length=args.length, target_gain=args.gain, start_name=args.start_name,
+        end=args.end, vias=args.via, anchors=args.anchor, anchor_names=args.anchor_name,
+        segment_names=args.segment_name, max_ele=args.max_ele, use_brouter=not args.no_brouter,
+    )  # fmt: skip
+    p = planner.plan(client, req)
+    xml = gpx.build(req.name, p.track, planner.waypoints(p), planner.description(p))
+    out = args.output
+    if out is not None and out.suffix.lower() == ".gpx":
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(xml, encoding="utf-8")
+        path = out
+    else:
+        directory = out or Path.cwd()
+        directory.mkdir(parents=True, exist_ok=True)
+        path = gpx.write(directory, req.name, xml)
+    if args.debug:
+        from gpxflow import debug
+
+        debug.dump(p, args.debug)
+
+    v = p.validation
+    if args.json:
+        print(json.dumps(planner.summary(p, str(path)), indent=2))
+    else:
+        print(f"wrote {path}")
+        print(f"geometry: {p.track.source} ({p.route.strategy})")
+        print(_delta(v.length))
+        print(_delta(v.gain))
+        if v.brouter_ascend is not None:
+            print(f"BRouter filtered ascend: {v.brouter_ascend:.0f} m")
+        if p.direction:
+            print(f"loop direction: {p.direction} (arbitrary: AllTrails doesn't say)")
+        for w in p.warnings:
+            print(f"warning: {w}")
+    return EXIT_MISS if args.strict and not v.ok else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        with HttpClient(load_config(args.config)) as client:
+            if args.command == "resolve":
+                return cmd_resolve(args, client)
+            return cmd_build(args, client)
+    except (planner.PlanError, ServiceError) as exc:
+        print(f"gpxflow: {exc}", file=sys.stderr)
+        return EXIT_ERROR
 
 
 if __name__ == "__main__":
