@@ -118,19 +118,18 @@ def stray_warning(req: Request, result: Validation, coverage: list[graph.Segment
             + (f", missing {missing}" if missing else "")
         )
     if req.require_segments and unused:
-        fix = "Segments were already required: check the missing names against the OSM map"
+        fix = "segments were already required, so check the missing names against OSM"
     elif req.require_segments and [m.name for m in result.missed] == ["gain"]:
-        fix = "It follows every required trail: a gain-only miss usually comes from elevation data"
+        fix = "it follows every required trail, so a gain-only miss is likely elevation data"
     elif req.require_segments:
-        fix = "Every required trail is on it: AllTrails' route may use trails not given"
+        fix = "every required trail is on it, so AllTrails' route may use trails not given"
     elif req.segment_names:
-        fix = "Check the map, then rerun with --require-segments to follow them in the order given"
+        fix = "to follow the named trails in the order given, rerun with --require-segments"
     else:
-        fix = (
-            "Check the map; to force the route, rerun with the trail's segments as "
-            "--segment-name (in order) and --require-segments"
-        )
-    return f"route strays from AllTrails ({'; '.join(parts)}). {fix}"
+        fix = "to force it, rerun with its trails as --segment-name (in order) --require-segments"
+    return (
+        f"route strays from AllTrails ({'; '.join(parts)}). Check it against AllTrails' map: {fix}"
+    )
 
 
 def network_area(req: Request) -> tuple[LatLon, float]:
