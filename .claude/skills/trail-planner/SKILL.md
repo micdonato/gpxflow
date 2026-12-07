@@ -1,0 +1,91 @@
+---
+name: trail-planner
+description: Plan a hike from a natural-language request. Finds trails with the AllTrails MCP, rebuilds the route from OpenStreetMap with the gpxflow CLI, writes a GPX for Organic Maps, and gives a dated conditions brief. Use when the user asks for a hike, a trail, a GPX, or the current conditions on a trail.
+---
+
+# Trail planner
+
+AllTrails is for **discovery only**: its MCP gives names, stats and description text, never
+coordinates or geometry. Every coordinate comes from OpenStreetMap through `gpxflow`, and
+AllTrails' numbers are only targets to validate against.
+
+Setup, if the AllTrails tools are missing:
+`claude mcp add alltrails --transport http https://www.alltrails.com/mcp`
+
+Run the CLI as `gpxflow …` (installed) or `uv run gpxflow …` inside the repo.
+
+## 1. Find the trail
+
+- Parse the request: place, distance, gain, route shape, difficulty, dogs/kids, date.
+- Convert units before calling AllTrails: 1 mi = 1609.34 m, 1 ft = 0.3048 m.
+- `search_trails_by_name` when a trail is named; `find_trails_near_location` or
+  `find_trails_within_bounds` otherwise. Show up to five candidates (name, park, length, gain,
+  route type) and let the user pick unless one is clearly what they asked for.
+- `get_trail_details` on the pick. Keep: name, park, `length_meters`, `elevation_gain_meters`,
+  `elevation_max_meters`, `route_type_enum` (L = loop, O = out-and-back, P = point-to-point),
+  and the description / getting-there / tips text.
+
+## 2. Extract hints (your job, not the CLI's)
+
+From the name and the text, pull out:
+- **trailhead** name ("… from Stanford Avenue Staging Area", parking lots named in getting-there);
+- **anchors**: summits, lakes, waterfalls, viewpoints the route visits;
+- **segment names**: named trails the description says it uses ("Peak Trail", "Hidden Valley Trail");
+- for point-to-point, the **end** trailhead.
+
+Don't invent hints the text doesn't support.
+
+## 3. Resolve names to coordinates
+
+```
+gpxflow resolve "<trailhead>" --area "<park>" --kind trailhead --json
+gpxflow resolve "<summit>" --area "<park>" --kind peak --max-ele <max m> --json
+```
+
+Candidates come back ranked by `score` (name similarity, +10 for the right kind; peaks lose
+points for elevation far from `--max-ele`). If the top two are close in score and more than a
+few hundred metres apart, **ask the user** which one, showing name, kind and an OSM link
+(`https://www.openstreetmap.org/<osm>`). Never pick a trailhead silently when it's ambiguous.
+
+## 4. Build the GPX
+
+```
+gpxflow build --name "<AllTrails name>" --start LAT,LON --start-name "<trailhead>" \
+  --type loop|out-and-back|point-to-point --length <m> --gain <m> --max-ele <m> \
+  [--end LAT,LON] [--anchor-name "<summit>"] [--anchor LAT,LON] [--segment-name "<trail>" …] \
+  [-o <dir or file.gpx>] --json
+```
+
+The JSON gives `gpx` (path), `source` (`brouter` or `graph`), `validation` (length and gain,
+each with `actual`, `target`, `delta`, `relative`, `ok`), `brouter_ascend`, `direction`,
+`warnings`.
+
+- `source: graph` means BRouter failed or strayed: the track has **no elevation** and gain is
+  unvalidated. Say so.
+- If length misses by more than 10 %, try once more with better hints (an `--anchor` at the
+  resolved summit, the segment names), then report what you got. Don't loop.
+- For a second look, `--debug DIR` writes GeoJSON layers (`candidates.geojson`,
+  `brouter.geojson`, …) the user can open in geojson.io.
+
+## 5. Conditions
+
+Search, in this order, and keep the **publication date** of everything you use:
+1. the land manager's own site (park district, state park, national forest): closures, alerts;
+2. recent trip reports (last 30 days);
+3. fire restrictions, burn bans, smoke/air quality;
+4. trail or road closures, construction, washouts.
+
+`get_trail_weather_overview` covers the weather.
+
+## 6. The brief
+
+- Trail: name, park, AllTrails link if the MCP gave one.
+- **OSM vs AllTrails side by side**: length and gain, with deltas and the tolerances (±10 % length,
+  ±20 % gain). Report BRouter's filtered ascend too.
+- For loops: direction is arbitrary (AllTrails doesn't say); state which way the GPX runs.
+- GPX path, and: "Import into Organic Maps: open the file on the phone, or share it to the app."
+- Conditions, each item with **source and date**. Undated items go in a separate list marked
+  "undated, not treated as current". If nothing recent turned up, say
+  "nothing recent found (searched: …)" and name the searches.
+- Link to the land manager's page.
+- Every warning from the build JSON, in plain words.
