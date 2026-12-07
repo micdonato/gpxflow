@@ -10,3 +10,4 @@ build/
 /debug/
 *.gpx
 !tests/fixtures/**/*.gpx
+CHECKPOINT.md
