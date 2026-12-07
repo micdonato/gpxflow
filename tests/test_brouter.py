@@ -55,6 +55,9 @@ def test_waypoints_spacing_capped(routes: dict[str, Route]) -> None:
     wps = brouter.waypoints(pts)
     assert wps[0] == pts[0] and wps[-1] == pts[-1]
     assert 20 <= len(wps) <= 30  # ~9.7 km at 400 m
+    interior = wps[1:-1]
+    mids = {geo.interpolate(p, q, 0.5) for p, q in itertools.pairwise(pts)}
+    assert all(w in mids for w in interior)  # never on a node
     long = brouter.waypoints(pts, spacing=10)  # would be ~970; capped
     assert len(long) <= brouter.MAX_WAYPOINTS
 

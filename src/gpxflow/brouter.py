@@ -8,6 +8,8 @@ elevation is left unset: the caller must then treat the gain as unvalidated.
 
 from __future__ import annotations
 
+import bisect
+import itertools
 import json
 import math
 from dataclasses import dataclass, field
@@ -41,11 +43,23 @@ class Track:
 def waypoints(
     points: list[LatLon], spacing: float = WAYPOINT_SPACING_M, max_points: int = MAX_WAYPOINTS
 ) -> list[LatLon]:
-    """Start, end, and points every `spacing` metres between (spacing grows to cap the count)."""
-    length = geo.path_length(points)
+    """Start, end, and one waypoint every `spacing` metres between (spacing grows to cap the count).
+
+    Interior waypoints sit at the midpoint of the OSM segment they fall in, never on a node:
+    a waypoint on a junction would let BRouter snap to a sibling way.
+    """
+    cum = [0.0, *itertools.accumulate(geo.haversine(p, q) for p, q in itertools.pairwise(points))]
+    length = cum[-1]
     spacing = max(spacing, length / (max_points - 1))
     n = max(1, math.ceil(length / spacing))
-    return [geo.point_along(points, length * i / n) for i in range(n + 1)]
+    out, used = [points[0]], set()
+    for i in range(1, n):
+        seg = min(bisect.bisect_right(cum, length * i / n), len(points) - 1) - 1
+        if seg not in used and cum[seg + 1] > cum[seg]:
+            used.add(seg)
+            out.append(geo.interpolate(points[seg], points[seg + 1], 0.5))
+    out.append(points[-1])
+    return out
 
 
 def request_params(points: list[LatLon], profile: str) -> dict[str, str]:
