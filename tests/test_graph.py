@@ -151,3 +151,20 @@ def test_segment_coverage_reports_unused_trails() -> None:
     assert east.used and east.used_m < east.network_m  # 3-7 not walked
     assert west.found and not west.used and west.used_m == 0
     assert not ghost.found and not ghost.used
+
+
+def test_drop_spurs() -> None:
+    assert graph.drop_spurs([0, 1, 2, 3, 2, 1, 4]) == [0, 1, 4]
+    assert graph.drop_spurs([0, 1, 1, 2, 0]) == [0, 1, 2, 0]  # a loop is not a spur
+
+
+def test_required_route_drops_a_dead_end_spur() -> None:
+    data = _ladder()
+    data.ways[25] = Way(25, [3, 8], [(0.0, 0.002), (-0.001, 0.002)], {"highway": "path",
+                        "name": "Spur Trail"})  # fmt: skip
+    g = graph.build_graph(data, [])
+    names = ["East Trail", "Spur Trail", "West Trail"]
+    r = graph.required_route(g, 1, names, "loop")
+    assert r.nodes == [1, 2, 3, 6, 5, 4, 1]  # not up the spur to 8 and back
+    _, spur, _ = graph.segment_coverage(g, r, names)
+    assert spur.touched and not spur.used

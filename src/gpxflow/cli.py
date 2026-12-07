@@ -136,7 +136,10 @@ def cmd_build(args: argparse.Namespace, client: HttpClient) -> int:
         if p.direction:
             print(f"loop direction: {p.direction} ({p.direction_note})")
         if p.coverage:
-            used = ", ".join(f"{c.name} {c.used_m:.0f} m" for c in p.coverage)
+            used = ", ".join(
+                f"{c.name} {c.used_m:.0f} m" + (" (touched)" if c.touched and not c.used else "")
+                for c in p.coverage
+            )
             print(f"named trails used: {used}")
         for w in p.warnings:
             print(f"warning: {w}")

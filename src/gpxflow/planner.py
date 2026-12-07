@@ -101,12 +101,12 @@ class Plan:
 
     @property
     def strayed(self) -> bool:
-        return not self.validation.ok or any(not c.used for c in self.coverage)
+        return not self.validation.ok or any(not (c.used or c.touched) for c in self.coverage)
 
 
 def stray_warning(req: Request, result: Validation, coverage: list[graph.SegmentUse]) -> str | None:
     """Say how the route differs from AllTrails and what to try, or None if it doesn't."""
-    unused = [c for c in coverage if not c.used]
+    unused = [c for c in coverage if not (c.used or c.touched)]
     if result.ok and not unused:
         return None
     parts = [f"{m.name} {m.relative:+.0%}" for m in result.missed if m.relative is not None]
@@ -119,6 +119,8 @@ def stray_warning(req: Request, result: Validation, coverage: list[graph.Segment
         )
     if req.require_segments and unused:
         fix = "Segments were already required: check the missing names against the OSM map"
+    elif req.require_segments and [m.name for m in result.missed] == ["gain"]:
+        fix = "It follows every required trail: a gain-only miss usually comes from elevation data"
     elif req.require_segments:
         fix = "Every required trail is on it: AllTrails' route may use trails not given"
     elif req.segment_names:

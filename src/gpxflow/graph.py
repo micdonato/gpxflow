@@ -242,6 +242,7 @@ class SegmentUse:
     name: str
     used_m: float  # length of the route on this trail
     network_m: float  # length of this trail in the graph
+    touched: bool = False  # the route passes one of its nodes (e.g. a junction at its end)
 
     @property
     def found(self) -> bool:
@@ -253,17 +254,30 @@ class SegmentUse:
 
     def as_dict(self) -> dict[str, Any]:
         return {"name": self.name, "used_m": round(self.used_m), "network_m": round(self.network_m),
-                "found": self.found, "used": self.used}  # fmt: skip
+                "found": self.found, "used": self.used, "touched": self.touched}  # fmt: skip
 
 
 def segment_coverage(g: nx.Graph, route: Route, names: Sequence[str]) -> list[SegmentUse]:
     on_route = {frozenset(e) for e in itertools.pairwise(route.nodes)}
+    route_nodes = set(route.nodes)
     out = []
     for name in names:
         edges = segment_edges(g, name)
         network = sum(g[u][v]["length"] for u, v in edges)
         used = sum(g[u][v]["length"] for u, v in edges if frozenset((u, v)) in on_route)
-        out.append(SegmentUse(name, used, network))
+        touched = any(u in route_nodes or v in route_nodes for u, v in edges)
+        out.append(SegmentUse(name, used, network, touched))
+    return out
+
+
+def drop_spurs(nodes: list[int]) -> list[int]:
+    """Remove every stretch that goes out and comes straight back the same way (A→B→A)."""
+    out: list[int] = []
+    for n in nodes:
+        if len(out) >= 2 and out[-2] == n:
+            out.pop()
+        elif not out or out[-1] != n:
+            out.append(n)
     return out
 
 
@@ -322,9 +336,11 @@ def required_route(
             warnings.append(f"required segment '{name}' is not connected to the route; skipped")
             continue
         nodes += shortest(piece, entry, exit_, "length")[1:]
+    # Reaching a trail's chosen exit can mean walking up it and back: drop those spurs.
     if finish is not None:
-        nodes += shortest(g, nodes[-1], finish)[1:]
+        nodes = drop_spurs(nodes + shortest(g, nodes[-1], finish)[1:])
     else:
+        nodes = drop_spurs(nodes)
         nodes += nodes[-2::-1]
     if len(nodes) < 2:
         raise ValueError("none of the required segments could be reached")
