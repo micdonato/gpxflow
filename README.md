@@ -78,7 +78,7 @@ Defaults, then `~/.config/gpxflow/config.toml`, then `GPXFLOW_*` environment var
 
 **If you fork this, set `contact`** (`GPXFLOW_CONTACT`) to your own URL or email: it goes in
 the User-Agent, and the OSM services' usage policies require a way to reach whoever runs the
-client. Responses are cached on disk for a week; Nominatim is limited to one request a second.
+client. Responses are cached on disk for a week, and each service gets at most one request a second.
 
 Public BRouter is a volunteer service. To run your own, see
 [docs/self-host-brouter.md](docs/self-host-brouter.md).
