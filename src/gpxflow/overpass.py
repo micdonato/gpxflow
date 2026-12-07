@@ -18,6 +18,7 @@ POI_FILTERS = (
     '[natural~"^(peak|volcano|saddle|spring)$"]',
     '[waterway~"^(waterfall)$"]',
     '[tourism~"^(viewpoint|alpine_hut|wilderness_hut)$"]',
+    '[tourism="information"][information~"^(office|visitor_centre)$"][name]',
     '[highway="trailhead"]',
     '[amenity~"^(parking|shelter)$"][name]',
     '[natural="water"][name]',

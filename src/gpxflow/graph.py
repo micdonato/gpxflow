@@ -93,6 +93,17 @@ def main_component(g: nx.Graph) -> nx.Graph:
     return g.subgraph(best.nodes).copy() if best is not None else g
 
 
+def component_at(g: nx.Graph, point: LatLon) -> nx.Graph:
+    """The connected network the point snaps onto (not the largest one: a road that shares
+    the trail's name can outweigh the trailhead's own network)."""
+    if g.number_of_nodes() == 0:
+        return g
+    node, dist = snap(g, point)
+    if dist > MAX_SNAP_M:
+        return main_component(g)
+    return g.subgraph(nx.node_connected_component(g, node)).copy()
+
+
 def snap(g: nx.Graph, point: LatLon) -> tuple[int, float]:
     node = min(g.nodes, key=lambda n: haversine(g.nodes[n]["pos"], point))
     return node, haversine(g.nodes[node]["pos"], point)

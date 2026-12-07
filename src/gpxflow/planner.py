@@ -165,7 +165,7 @@ def render(client: HttpClient, req: Request, routes: list[Route]) -> tuple[Route
 def plan(client: HttpClient, req: Request, data: OsmData | None = None) -> Plan:
     if data is None:
         data = fetch_network(client, req)
-    g = graph.main_component(graph.build_graph(data, req.names))
+    g = graph.component_at(graph.build_graph(data, req.names), req.start)
     if g.number_of_nodes() == 0:
         raise PlanError("no walkable ways found around the start")
     warnings: list[str] = []

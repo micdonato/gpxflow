@@ -92,3 +92,19 @@ def test_point_to_point_requires_end() -> None:
         graph.candidates(g, 1, 300, "point-to-point")
     (r,) = graph.candidates(g, 1, 222, "point-to-point", end=3)
     assert r.nodes[0] == 1 and r.nodes[-1] == 3
+
+
+def test_component_at_keeps_the_start_network() -> None:
+    import networkx as nx
+
+    from gpxflow import graph as gr
+
+    g = nx.Graph()
+    g.add_node(1, pos=(0.0, 0.0))
+    g.add_node(2, pos=(0.0, 0.001))
+    g.add_edge(1, 2, length=111, weight=111, matched=False)
+    g.add_node(3, pos=(0.01, 0.0))  # a longer, name-matched network 1 km away
+    g.add_node(4, pos=(0.01, 0.01))
+    g.add_edge(3, 4, length=1100, weight=550, matched=True)
+    assert set(gr.component_at(g, (0.0, 0.0001)).nodes) == {1, 2}
+    assert set(gr.main_component(g).nodes) == {3, 4}

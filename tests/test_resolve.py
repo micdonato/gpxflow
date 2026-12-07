@@ -63,3 +63,31 @@ def test_overpass_parse_network() -> None:
     assert all(overpass.is_walkable(w.tags) for w in data.ways.values())
     assert not overpass.is_walkable({"highway": "path", "access": "private"})
     assert overpass.is_walkable({"highway": "path", "access": "no", "foot": "designated"})
+
+
+def _place(name: str, lat: float, lon: float, half: float = 0.001, kind: str = "peak") -> dict:
+    bb = [lat - half, lat + half, lon - half, lon + half]
+    return {"display_name": name, "lat": lat, "lon": lon, "boundingbox": [str(x) for x in bb],
+            "osm_type": "node", "osm_id": 1, "class": "natural", "type": kind}  # fmt: skip
+
+
+def test_resolve_keeps_nominatim_hits_inside_padded_area(config) -> None:
+    import httpx
+
+    from gpxflow.http import HttpClient
+    from gpxflow.resolve import resolve
+
+    park = _place("Black Mountain Open Space Park", 32.9926, -117.1162, kind="park")
+    hits = [_place("Black Mountain", 32.9817, -117.1164), _place("Black Mountain", 38.7, -105.7)]
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if "interpreter" in str(request.url):
+            return httpx.Response(200, json={"elements": []})
+        q = request.url.params["q"]
+        return httpx.Response(200, json=[park] if q.startswith("Black Mountain Open") else hits)
+
+    transport = httpx.MockTransport(handle)
+    with HttpClient(config, transport=transport, sleep=lambda s: None) as client:
+        cands = resolve(client, "Black Mountain", area="Black Mountain Open Space", kind="peak")
+    # the summit is 1.2 km outside the park's own box: padding keeps it, Colorado is dropped
+    assert [(c.lat, c.lon) for c in cands] == [(32.9817, -117.1164)]

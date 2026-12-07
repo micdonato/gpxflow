@@ -11,12 +11,13 @@ from gpxflow.http import HttpClient
 from gpxflow.match import similarity
 
 KINDS: dict[str, set[str]] = {
-    "trailhead": {"trailhead", "parking"},
+    "trailhead": {"trailhead", "parking", "information"},
     "peak": {"peak", "volcano", "saddle"},
     "water": {"waterfall", "water", "spring"},
     "path": set(overpass.TRAIL_HIGHWAYS) | {"hiking", "foot", "walking"},
 }
 MAX_BBOX_DIAGONAL_M = 80_000
+AREA_PAD_M = 2_000
 
 
 @dataclass
@@ -93,8 +94,23 @@ def area_bbox(
             if haversine((s, w), (n, e)) > MAX_BBOX_DIAGONAL_M:
                 c = (places[0].lat, places[0].lon)
                 return bbox_around(c, MAX_BBOX_DIAGONAL_M / 2.83)
-            return places[0].bbox
+            return pad_bbox(places[0].bbox, AREA_PAD_M)
     return None
+
+
+def pad_bbox(
+    bbox: tuple[float, float, float, float], pad_m: float
+) -> tuple[float, float, float, float]:
+    """Grow a bbox: an area's OSM outline often leaves out its own summit or trailhead."""
+    s, w, n, e = bbox
+    ps, pw, pn, pe = bbox_around(((s + n) / 2, (w + e) / 2), pad_m)
+    dlat, dlon = (pn - ps) / 2, (pe - pw) / 2
+    return s - dlat, w - dlon, n + dlat, e + dlon
+
+
+def in_bbox(point: LatLon, bbox: tuple[float, float, float, float]) -> bool:
+    s, w, n, e = bbox
+    return s <= point[0] <= n and w <= point[1] <= e
 
 
 def resolve(
@@ -116,6 +132,8 @@ def resolve(
 
     text = f"{query}, {area}" if area else query
     for place in nominatim.search(client, text, limit=5):
+        if bbox is not None and not in_bbox((place.lat, place.lon), bbox):
+            continue  # same name, wrong mountain range
         label = place.name.split(",")[0]
         cands.append(
             Candidate(
