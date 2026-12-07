@@ -7,7 +7,7 @@ import tomllib
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
-PLACEHOLDER_CONTACT = "https://github.com/OWNER/trail2gpx"
+DEFAULT_CONTACT = "https://github.com/micdonato/trail2gpx"
 
 
 def _xdg(var: str, fallback: str) -> Path:
@@ -25,7 +25,7 @@ class Config:
     brouter_url: str = "https://brouter.de/brouter"
     brouter_profile: str = "hiking-mountain"
     # Shown in the User-Agent so service operators can reach the project.
-    contact: str = PLACEHOLDER_CONTACT
+    contact: str = DEFAULT_CONTACT
     cache_dir: Path = field(default_factory=lambda: _xdg("XDG_CACHE_HOME", ".cache") / "trail2gpx")
     # Seconds; 0 disables the cache.
     cache_ttl: int = 7 * 24 * 3600
