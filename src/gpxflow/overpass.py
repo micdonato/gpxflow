@@ -10,8 +10,12 @@ from gpxflow.geo import LatLon
 from gpxflow.http import HttpClient
 
 TRAIL_HIGHWAYS = ("path", "footway", "track", "bridleway", "steps", "pedestrian", "cycleway")
-# Roads are fetched so trailheads in parking lots connect to the trail network; penalised later.
-ROAD_HIGHWAYS = ("service", "unclassified", "residential", "living_street")
+# Roads are penalised in routing. Park roads (service, fire roads) link trails anywhere in a park,
+# so they come from the whole area; town streets only near the start, to reach the trail from
+# parking, else a park near town pulls in the whole street grid.
+PARK_ROAD_HIGHWAYS = ("service", "unclassified")
+TOWN_ROAD_HIGHWAYS = ("residential", "living_street")
+ROAD_HIGHWAYS = PARK_ROAD_HIGHWAYS + TOWN_ROAD_HIGHWAYS
 ROAD_RADIUS_M = 1500
 URBAN_FOOTWAYS = "^(sidewalk|crossing|traffic_island|access_aisle)$"
 POI_FILTERS = (
@@ -94,16 +98,18 @@ def _highway_regex(include_roads: bool) -> str:
 
 
 def network_query(center: LatLon, radius_m: float, road_radius_m: float = ROAD_RADIUS_M) -> str:
-    """Trails within radius_m; roads only near the start (to reach the trail from parking)."""
+    """Trails and park roads within radius_m; town streets only within road_radius_m."""
     lat, lon = center
     around = f"(around:{int(radius_m)},{lat:.6f},{lon:.6f})"
     near = f"(around:{int(min(road_radius_m, radius_m))},{lat:.6f},{lon:.6f})"
-    roads = "^(" + "|".join(ROAD_HIGHWAYS) + ")$"
+    park_roads = "^(" + "|".join(PARK_ROAD_HIGHWAYS) + ")$"
+    town_roads = "^(" + "|".join(TOWN_ROAD_HIGHWAYS) + ")$"
     pois = "\n".join(f"  nwr{around}{f};" for f in POI_FILTERS)
     return f"""[out:json][timeout:120];
 (
   way{around}[highway~"{_highway_regex(False)}"][footway!~"{URBAN_FOOTWAYS}"];
-  way{near}[highway~"{roads}"];
+  way{around}[highway~"{park_roads}"];
+  way{near}[highway~"{town_roads}"];
 )->.w;
 .w out body geom;
 rel(bw.w)[route~"^(hiking|foot|walking)$"];
