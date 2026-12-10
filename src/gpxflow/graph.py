@@ -285,6 +285,35 @@ def _walks(nodes: list[int], piece: nx.Graph) -> bool:
     return any(piece.has_edge(u, v) for u, v in itertools.pairwise(nodes))
 
 
+def _shared_stem(g: nx.Graph, nodes: list[int], reached: list[nx.Graph]) -> list[int]:
+    """Leave and come home the same way where the two legs of a loop meet near the start.
+
+    The way out enters the first trail at its point nearest the start; the way home can reach the
+    same junction more directly. Walk the shorter of the two stems both ways (a lollipop), as long
+    as every named trail is still walked. Changes nothing if the legs never meet.
+    """
+    along = [0.0]
+    for u, v in itertools.pairwise(nodes):
+        along.append(along[-1] + g[u][v]["length"])
+    half = along[-1] / 2
+    last = {n: j for j, n in enumerate(nodes) if along[j] > half}
+    best: tuple[float, list[int]] | None = None
+    for i, n in enumerate(nodes):
+        if along[i] > half:
+            break
+        j = last.get(n)
+        if j is None:
+            continue
+        out, home = along[i], along[-1] - along[j]
+        stem = nodes[: i + 1] if out <= home else nodes[j:][::-1]
+        candidate = stem + nodes[i + 1 : j] + stem[::-1]
+        saving = abs(out - home)
+        better = saving > 0 and (best is None or saving > best[0])
+        if better and all(_walks(candidate, p) for p in reached):
+            best = (saving, candidate)
+    return best[1] if best else nodes
+
+
 def _dist(g: nx.Graph, a: int, b: int) -> float:
     return haversine(g.nodes[a]["pos"], g.nodes[b]["pos"])
 
@@ -380,6 +409,8 @@ def required_route(
                 "along them the way it went. AllTrails' route likely uses a trail it doesn't "
                 "name: check its map and add that trail with --segment-name"
             )
+        elif route_type == "loop":
+            nodes = _shared_stem(g, nodes, reached)
     else:
         nodes = drop_spurs(nodes)
         nodes += nodes[-2::-1]

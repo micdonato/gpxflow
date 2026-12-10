@@ -171,6 +171,23 @@ def test_required_loop_that_only_retraces_keeps_the_retrace(
     assert "don't make a loop" in r.warnings[-1] and "--segment-name" in r.warnings[-1]
 
 
+def test_required_loop_leaves_by_the_shorter_stem() -> None:
+    # East Trail's nearest point to the start (2) hooks round to 4; the way home 8-4-5-1 reaches 4
+    # by a shorter unnamed stem. Walk that stem both ways, as AllTrails draws it.
+    pos = {1: (0.0, 0.0), 2: (-0.0005, 0.0), 3: (0.001, -0.002), 4: (0.002, 0.0),
+           5: (0.001, 0.0002), 6: (0.004, 0.0), 7: (0.004, 0.002), 8: (0.002, 0.002)}  # fmt: skip
+
+    def way(i: int, nodes: list[int], name: str = "") -> Way:
+        tags = {"highway": "path", **({"name": name} if name else {})}
+        return Way(i, nodes, [pos[n] for n in nodes], tags)
+
+    ways = [way(30, [2, 3, 4, 6], "East Trail"), way(31, [6, 7, 8], "West Trail"),
+            way(32, [1, 2]), way(33, [1, 5, 4]), way(34, [8, 4])]  # fmt: skip
+    g = graph.build_graph(OsmData(ways={w.id: w for w in ways}), [])
+    r = graph.required_route(g, 1, ["East Trail", "West Trail"], "loop")
+    assert r.nodes == [1, 5, 4, 6, 7, 8, 4, 5, 1]
+
+
 def test_required_route_drops_a_dead_end_spur() -> None:
     data = _ladder()
     data.ways[25] = Way(25, [3, 8], [(0.0, 0.002), (-0.001, 0.002)], {"highway": "path",
