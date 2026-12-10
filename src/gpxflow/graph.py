@@ -281,6 +281,10 @@ def drop_spurs(nodes: list[int]) -> list[int]:
     return out
 
 
+def _walks(nodes: list[int], piece: nx.Graph) -> bool:
+    return any(piece.has_edge(u, v) for u, v in itertools.pairwise(nodes))
+
+
 def _dist(g: nx.Graph, a: int, b: int) -> float:
     return haversine(g.nodes[a]["pos"], g.nodes[b]["pos"])
 
@@ -340,6 +344,7 @@ def required_route(
 
     finish = start if route_type == "loop" else end
     nodes = [start]
+    reached: list[nx.Graph] = []
     for i, (name, piece) in enumerate(pieces):
         entry = min(piece, key=lambda n: _dist(g, nodes[-1], n))
         if i + 1 < len(pieces):
@@ -360,10 +365,21 @@ def required_route(
             warnings.append(f"required segment '{name}' is not connected to the route; skipped")
             continue
         nodes += shortest(piece, entry, exit_, "length")[1:]
-    # Reaching a trail's chosen exit can mean walking up it and back: drop those spurs.
+        reached.append(piece)
+    # Reaching a trail's chosen exit can mean walking up it and back: drop those spurs. If that
+    # leaves no named trail walked, the named trails alone don't close the route: keep the retrace.
     if finish is not None:
         home = shortest(g, nodes[-1], finish, "weight" if fit_length is None else _unbiased)
-        nodes = drop_spurs(nodes + home[1:])
+        walked = nodes + home[1:]
+        nodes = drop_spurs(walked)
+        if reached and not any(_walks(nodes, p) for p in reached):
+            nodes = walked
+            kind = "loop" if route_type == "loop" else "through route"
+            warnings.append(
+                f"the named trails don't make a {kind} on their own, so the route comes back "
+                "along them the way it went. AllTrails' route likely uses a trail it doesn't "
+                "name: check its map and add that trail with --segment-name"
+            )
     else:
         nodes = drop_spurs(nodes)
         nodes += nodes[-2::-1]

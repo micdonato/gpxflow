@@ -73,6 +73,10 @@ each with `actual`, `target`, `delta`, `relative`, `ok`), `brouter_ascend`, `dir
   likely uses a trail it doesn't name, or the route skips a stretch). Show the user, suggest
   checking AllTrails' map for that trail (add it as `--segment-name`) or a detour to skip, and
   **ask** whether to rerun with `--fit-length` (loops and point-to-point only).
+- **"The named trails don't make a loop on their own"** (with `--require-segments`): the route
+  goes out and comes back the same way, so it is not AllTrails' loop. Tell the user, ask them to
+  find the return trail on AllTrails' map, and rerun with it added as a `--segment-name`. Don't
+  guess the trail.
 - Otherwise, if length misses by more than 10 %, try once more with better hints (an `--anchor`
   at the resolved summit), then report what you got. Don't loop.
 - For a second look, `--debug DIR` writes GeoJSON layers (`candidates.geojson`,

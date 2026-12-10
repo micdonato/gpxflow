@@ -67,7 +67,11 @@ claude mcp add alltrails --transport http https://www.alltrails.com/mcp
 3. **Candidates**: shortest paths through anchors (named POIs, the peak near AllTrails' max
    elevation, or sampled nodes at the right distance). Loops come back a different way by
    penalising the outbound edges. Scored on length error, name match and retracing. With
-   `--require-segments` the only candidate walks each named trail end to end, in order.
+   `--require-segments` the only candidate walks each named trail end to end, in order. If the
+   named trails don't close a loop on their own (the only way home is back along them), the
+   route comes back the way it went and a warning says so: AllTrails' loop likely returns on a
+   trail it doesn't name; check its map and add that trail with `--segment-name`. gpxflow
+   doesn't guess it.
 4. **Render** the best candidates with BRouter, waypoints at edge midpoints every ~400 m so it
    can't take a sibling path. If BRouter's track strays more than 50 m from the graph route, or
    BRouter is down, the graph geometry is used instead, without elevation.

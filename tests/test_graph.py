@@ -158,6 +158,19 @@ def test_drop_spurs() -> None:
     assert graph.drop_spurs([0, 1, 1, 2, 0]) == [0, 1, 2, 0]  # a loop is not a spur
 
 
+@pytest.mark.parametrize("names", [["Hidden Valley Trail", "Peak Trail"], ["Peak Trail"]])
+def test_required_loop_that_only_retraces_keeps_the_retrace(
+    mission_peak: OsmData, names: list[str]
+) -> None:
+    g = graph.component_at(graph.build_graph(mission_peak, names), TRAILHEAD)
+    start, _ = graph.snap(g, TRAILHEAD)
+    r = graph.required_route(g, start, names, "loop")
+    assert r.nodes[0] == r.nodes[-1] == start
+    assert r.reuse_fraction == pytest.approx(0.5, abs=0.01)
+    assert all(s.used for s in graph.segment_coverage(g, r, names))
+    assert "don't make a loop" in r.warnings[-1] and "--segment-name" in r.warnings[-1]
+
+
 def test_required_route_drops_a_dead_end_spur() -> None:
     data = _ladder()
     data.ways[25] = Way(25, [3, 8], [(0.0, 0.002), (-0.001, 0.002)], {"highway": "path",
