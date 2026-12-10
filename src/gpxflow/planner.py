@@ -45,6 +45,7 @@ class Request:
     anchor_names: list[str] = field(default_factory=list)
     segment_names: list[str] = field(default_factory=list)
     require_segments: bool = False
+    fit_length: bool = False
     max_ele: float | None = None
     use_brouter: bool = True
     top: int = TOP_CANDIDATES
@@ -58,6 +59,8 @@ class Request:
             raise PlanError("target length must be positive")
         if self.require_segments and not self.segment_names:
             raise PlanError("--require-segments needs at least one --segment-name")
+        if self.fit_length and (not self.require_segments or self.route_type == "out-and-back"):
+            raise PlanError("--fit-length needs --require-segments and a loop or point-to-point")
 
     @property
     def names(self) -> list[str]:
@@ -107,6 +110,7 @@ class Plan:
 def stray_warning(req: Request, result: Validation, coverage: list[graph.SegmentUse]) -> str | None:
     """Say how the route differs from AllTrails and what to try, or None if it doesn't."""
     unused = [c for c in coverage if not (c.used or c.touched)]
+    length = next((m.relative for m in result.missed if m.name == "length"), None)
     if result.ok and not unused:
         return None
     parts = [f"{m.name} {m.relative:+.0%}" for m in result.missed if m.relative is not None]
@@ -121,6 +125,27 @@ def stray_warning(req: Request, result: Validation, coverage: list[graph.Segment
         fix = "segments were already required, so check the missing names against OSM"
     elif req.require_segments and [m.name for m in result.missed] == ["gain"]:
         fix = "it follows every required trail, so a gain-only miss is likely elevation data"
+    elif req.require_segments and length is not None:
+        fix = (
+            "gpxflow walks only the named trails, joined the shortest way, and leaves the last"
+            + (
+                " where the length best matches (--fit-length). "
+                if req.fit_length
+                else " at the point nearest the finish. "
+            )
+            + (
+                "Longer: AllTrails likely uses a trail it doesn't name; a detour here that"
+                " AllTrails' map doesn't show can be skipped on the ground"
+                if length > 0
+                else "Shorter: the route may skip a stretch AllTrails includes"
+            )
+            + ". Add any trail AllTrails' map shows as --segment-name"
+            + (
+                ""
+                if req.fit_length or req.route_type == "out-and-back"
+                else ", or try --fit-length to leave the last trail where the length matches"
+            )
+        )
     elif req.require_segments:
         fix = "every required trail is on it, so AllTrails' route may use trails not given"
     elif req.segment_names:
@@ -225,7 +250,14 @@ def plan(client: HttpClient, req: Request, data: OsmData | None = None) -> Plan:
 
     if req.require_segments:
         try:
-            forced = graph.required_route(g, start, req.segment_names, req.route_type, end)
+            forced = graph.required_route(
+                g,
+                start,
+                req.segment_names,
+                req.route_type,
+                end,
+                req.target_length if req.fit_length else None,
+            )
         except ValueError as e:
             raise PlanError(str(e)) from e
         forced.score = graph.score(forced, req.target_length, req.route_type)
@@ -309,6 +341,7 @@ def summary(p: Plan, gpx_path: str | None = None) -> dict[str, Any]:
         "validation": p.validation.as_dict(),
         "segments": [c.as_dict() for c in p.coverage],
         "require_segments": p.request.require_segments,
+        "fit_length": p.request.fit_length,
         "strayed": p.strayed,
         "warnings": p.warnings,
     }

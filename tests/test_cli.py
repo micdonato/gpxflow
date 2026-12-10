@@ -10,7 +10,9 @@ from conftest import FIXTURES
 
 from gpxflow import cli, planner
 from gpxflow.config import Config
+from gpxflow.graph import SegmentUse
 from gpxflow.http import HttpClient
+from gpxflow.validate import Metric, Validation
 
 MP = FIXTURES / "mission-peak"
 TRAILHEAD = "37.50434,-121.90866"
@@ -117,3 +119,25 @@ def test_require_segments_routes_through_them(run) -> None:
 def test_require_segments_needs_names(run) -> None:
     code, _ = run([*OAB, "--require-segments", "--no-brouter"], None)
     assert code == cli.EXIT_ERROR
+
+
+def test_fit_length_needs_required_segments_on_a_loop(run) -> None:
+    assert run([*LOOP, "--fit-length", "--no-brouter"], None)[0] == cli.EXIT_ERROR
+    args = [*OAB, "--segment-name", "Hidden Valley Trail", "--require-segments", "--fit-length"]
+    assert run([*args, "--no-brouter"], None)[0] == cli.EXIT_ERROR
+
+
+def test_required_length_miss_explains_and_offers_fit_length() -> None:
+    def stray(actual: float, **kw: object) -> str:
+        req = planner.Request(name="T", start=(0.0, 0.0), route_type="loop", target_length=7725,
+                              segment_names=["A"], require_segments=True, **kw)  # fmt: skip
+        result = Validation(
+            Metric("length", actual, 7725, 0.1), Metric("gain", None, None, 0.2), None
+        )
+        warning = planner.stray_warning(req, result, [SegmentUse("A", 900, 1000)])
+        assert warning is not None
+        return warning
+
+    assert "Longer" in stray(9171) and "--fit-length" in stray(9171)
+    assert "Shorter" in stray(5000)
+    assert "try --fit-length" not in stray(9171, fit_length=True)

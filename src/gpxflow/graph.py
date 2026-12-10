@@ -290,14 +290,35 @@ def _nearest_pair(g: nx.Graph, a: Iterable[int], b: Iterable[int]) -> tuple[int,
     return min(pairs, key=lambda p: _dist(g, *p))
 
 
+def _unbiased(u: int, v: int, d: dict) -> float:
+    """Edge weight without the named-trail bonus: the way home needn't be a named trail."""
+    return d["weight"] / MATCH_FACTOR if d["matched"] else d["weight"]
+
+
+def _fit_exit(
+    g: nx.Graph, piece: nx.Graph, entry: int, finish: int, remaining: float
+) -> int | None:
+    """The node of piece, past entry, where walking on to it and home is closest to remaining."""
+    along = nx.single_source_dijkstra_path_length(piece, entry, weight="length")
+    _, home = nx.single_source_dijkstra(g, finish, weight=_unbiased)
+    back = {n: nx.path_weight(g, home[n], "length") for n in along if n != entry and n in home}
+    return min(back, key=lambda n: abs(along[n] + back[n] - remaining), default=None)
+
+
 def required_route(
-    g: nx.Graph, start: int, names: Sequence[str], route_type: str, end: int | None = None
+    g: nx.Graph,
+    start: int,
+    names: Sequence[str],
+    route_type: str,
+    end: int | None = None,
+    fit_length: float | None = None,
 ) -> Route:
     """A route along every named trail, in the order given.
 
     Each trail is the connected piece of it nearest the previous one (the start, for the first).
     It is entered at its node nearest the previous exit and followed to its node nearest the
     next trail (the finish, for the last); an out-and-back turns at the last trail's far end.
+    With fit_length, the last trail is left instead where the whole route comes closest to it.
     """
     if route_type == "point-to-point" and end is None:
         raise ValueError("point-to-point needs an end point")
@@ -325,6 +346,9 @@ def required_route(
             exit_, _ = _nearest_pair(g, piece, pieces[i + 1][1])
         elif finish is not None:
             exit_ = min(piece, key=lambda n: _dist(g, finish, n))
+            if fit_length is not None and nx.has_path(g, nodes[-1], entry):
+                so_far = nx.path_weight(g, nodes + shortest(g, nodes[-1], entry)[1:], "length")
+                exit_ = _fit_exit(g, piece, entry, finish, fit_length - so_far) or exit_
         else:
             exit_ = entry
         if exit_ == entry:  # out-and-back turnaround, or the next trail joins where this one does
@@ -338,7 +362,8 @@ def required_route(
         nodes += shortest(piece, entry, exit_, "length")[1:]
     # Reaching a trail's chosen exit can mean walking up it and back: drop those spurs.
     if finish is not None:
-        nodes = drop_spurs(nodes + shortest(g, nodes[-1], finish)[1:])
+        home = shortest(g, nodes[-1], finish, "weight" if fit_length is None else _unbiased)
+        nodes = drop_spurs(nodes + home[1:])
     else:
         nodes = drop_spurs(nodes)
         nodes += nodes[-2::-1]

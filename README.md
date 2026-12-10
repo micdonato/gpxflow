@@ -44,6 +44,8 @@ summit waypoints import as a bookmark list.
 `build` options: `--end LAT,LON` (point-to-point), `--via LAT,LON`, `--anchor LAT,LON`,
 `--anchor-name NAME`, `--segment-name NAME` (trails to favour; repeat, in order),
 `--require-segments` (route through every segment name, end to end, in the order given),
+`--fit-length` (with `--require-segments`, loop or point-to-point: leave the last named trail
+where the route's length best matches `--length`, instead of at its point nearest the finish),
 `--json` (machine-readable summary), `--strict` (exit 2 if length misses ±10 % or gain ±20 %), `--debug DIR` (GeoJSON
 layers for geojson.io), `--no-brouter` (graph geometry, no elevation).
 

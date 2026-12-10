@@ -168,3 +168,28 @@ def test_required_route_drops_a_dead_end_spur() -> None:
     assert r.nodes == [1, 2, 3, 6, 5, 4, 1]  # not up the spur to 8 and back
     _, spur, _ = graph.segment_coverage(g, r, names)
     assert spur.touched and not spur.used
+
+
+def _ridge() -> OsmData:
+    """Up Trail 1-2 to Ridge Road 2-3-4. Ridge Road's end (4) is nearest the start (1) but a long
+    way round (4-5-1); the unnamed shortcut 3-1 is the way AllTrails goes home."""
+    pos = {1: (0.0, 0.0), 2: (0.002, 0.0), 3: (0.002, 0.002), 4: (0.0, 0.0015),
+           5: (-0.001, 0.0008)}  # fmt: skip
+
+    def way(i: int, nodes: list[int], name: str = "") -> Way:
+        tags = {"highway": "path", **({"name": name} if name else {})}
+        return Way(i, nodes, [pos[n] for n in nodes], tags)
+
+    ways = [way(30, [1, 2], "Up Trail"), way(31, [2, 3, 4], "Ridge Road"),
+            way(32, [3, 1]), way(33, [4, 5, 1])]  # fmt: skip
+    return OsmData(ways={w.id: w for w in ways})
+
+
+def test_required_route_fit_length_leaves_the_last_trail_where_the_length_matches() -> None:
+    g = graph.build_graph(_ridge(), [])
+    names = ["Up Trail", "Ridge Road"]
+    assert graph.required_route(g, 1, names, "loop").nodes == [1, 2, 3, 4, 5, 1]
+    fit = graph.required_route(g, 1, names, "loop", fit_length=760)
+    assert fit.nodes == [1, 2, 3, 1]
+    # A target the long way round matches keeps it.
+    assert graph.required_route(g, 1, names, "loop", fit_length=950).nodes[-3:] == [4, 5, 1]

@@ -63,6 +63,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     b.add_argument("--require-segments", action="store_true",
                    help="route through every --segment-name, in the order given")  # fmt: skip
+    b.add_argument("--fit-length", action="store_true",
+                   help="with --require-segments: leave the last trail where the route's length"
+                   " best matches --length (loop or point-to-point)")  # fmt: skip
     b.add_argument("--max-ele", type=float, help="AllTrails max elevation, metres")
     b.add_argument("-o", "--output", type=Path, help="GPX file or directory (default: .)")
     b.add_argument("--strict", action="store_true", help="exit 2 if length or gain misses")
@@ -105,6 +108,7 @@ def cmd_build(args: argparse.Namespace, client: HttpClient) -> int:
         target_length=args.length, target_gain=args.gain, start_name=args.start_name,
         end=args.end, vias=args.via, anchors=args.anchor, anchor_names=args.anchor_name,
         segment_names=args.segment_name, require_segments=args.require_segments,
+        fit_length=args.fit_length,
         max_ele=args.max_ele, use_brouter=not args.no_brouter,
     )  # fmt: skip
     p = planner.plan(client, req)

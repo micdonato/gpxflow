@@ -69,6 +69,10 @@ each with `actual`, `target`, `delta`, `relative`, `ok`), `brouter_ascend`, `dir
   `--require-segments` (routes through every `--segment-name` end to end, in the given order).
   Never rerun with it on your own. A trail marked `found: false` is not in OSM under that name:
   say so, it is skipped even when required.
+- **Still strayed with `--require-segments`, on length**: the warning explains it (AllTrails
+  likely uses a trail it doesn't name, or the route skips a stretch). Show the user, suggest
+  checking AllTrails' map for that trail (add it as `--segment-name`) or a detour to skip, and
+  **ask** whether to rerun with `--fit-length` (loops and point-to-point only).
 - Otherwise, if length misses by more than 10 %, try once more with better hints (an `--anchor`
   at the resolved summit), then report what you got. Don't loop.
 - For a second look, `--debug DIR` writes GeoJSON layers (`candidates.geojson`,
