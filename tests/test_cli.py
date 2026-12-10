@@ -107,6 +107,14 @@ def test_unused_segment_warns_and_names_the_fix(run) -> None:
     assert "--require-segments" in s["warnings"][0]
 
 
+def test_max_ele_peak_off_trail_is_dropped_quietly(run) -> None:
+    # Monument Peak (776 m) is the closest peak to --max-ele 776 but 526 m from any trail.
+    args = [*LOOP[:-1], "776", "--no-brouter", "--json"]
+    code, out = run(args, None)
+    assert code == 0
+    assert not any("off-trail" in w for w in json.loads(out)["warnings"])
+
+
 def test_require_segments_routes_through_them(run) -> None:
     args = [*OAB, "--segment-name", "Hidden Valley Trail", "--require-segments", "--no-brouter"]
     code, out = run([*args, "--json"], None)

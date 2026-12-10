@@ -74,6 +74,7 @@ class Anchor:
     kind: str = "anchor"
     ele: float | None = None
     node: int | None = None
+    implied: bool = False  # guessed from --max-ele, not asked for: dropped quietly if off-trail
 
 
 @dataclass
@@ -206,7 +207,7 @@ def find_anchors(data: OsmData, req: Request, warnings: list[str]) -> list[Ancho
         ]
         if peaks:
             best = min(peaks, key=lambda p: abs(p.ele - req.max_ele))  # type: ignore[operator]
-            add(Anchor(best.name or "Summit", best.latlon, "peak", best.ele))
+            add(Anchor(best.name or "Summit", best.latlon, "peak", best.ele, implied=True))
     return found
 
 
@@ -243,7 +244,8 @@ def plan(client: HttpClient, req: Request, data: OsmData | None = None) -> Plan:
     for a in list(anchors):
         node, dist = graph.snap(g, a.point)
         if dist > graph.MAX_SNAP_M:
-            warnings.append(f"anchor '{a.name}' is {dist:.0f} m off-trail; ignored")
+            if not a.implied:
+                warnings.append(f"anchor '{a.name}' is {dist:.0f} m off-trail; ignored")
             anchors.remove(a)
         else:
             a.node = node
