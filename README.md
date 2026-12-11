@@ -56,9 +56,11 @@ layers for geojson.io), `--no-brouter` (graph geometry, no elevation).
 gpxflow serve            # opens http://127.0.0.1:8765/
 ```
 
-A form for the same options: find the park by name, press **Trailheads in view** and click one
-(trailheads, visitor centres and parking by a trail; or pick any spot on the map), type the length,
-gain and named trails from AllTrails, press Run. Each run adds a line to the map with its
+A form for the same options. The trail name and a map on the park are enough: Run finds the
+trail in OSM, starts at the trailhead nearest it and walks all of it. Or find the park by name,
+press **Trailheads in view** and click one (trailheads, visitor centres and parking by a
+trail; or pick any spot on the map), and add the length, gain and named trails from AllTrails
+to check the route against them. Each run adds a line to the map with its
 deltas, warnings and metres per named trail, a GPX download and a Reverse button (flips the
 elevation profile under the map and the GPX), so you can compare option sets
 side by side with AllTrails' map in another tab. It listens on this computer only

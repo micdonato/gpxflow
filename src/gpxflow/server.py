@@ -12,13 +12,14 @@ import json
 import threading
 import traceback
 import webbrowser
+from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from gpxflow import gpx, graph, planner
+from gpxflow import gpx, graph, guess, planner
 from gpxflow.config import Config
 from gpxflow.http import HttpClient, ServiceError
 from gpxflow.photon import search as places
@@ -60,6 +61,14 @@ def _number(body: dict[str, Any], field: str, required: bool = False) -> float |
         raise BadRequest(f"{field}: not a number") from None
 
 
+def _bbox(value: Any, field: str) -> tuple[float, float, float, float]:
+    try:
+        s, w, n, e = (float(x) for x in value)
+    except (TypeError, ValueError):
+        raise BadRequest(f"{field}: expected [south, west, north, east]") from None
+    return s, w, n, e
+
+
 def _names(body: dict[str, Any], field: str) -> list[str]:
     value = body.get(field) or []
     if not isinstance(value, list):
@@ -90,6 +99,48 @@ def request_from_json(body: dict[str, Any]) -> planner.Request:
         fit_length=bool(body.get("fit_length")),
         max_ele=_number(body, "max_ele"),
     )
+
+
+def needs_guess(body: dict[str, Any]) -> bool:
+    missing = not body.get("start") or body.get("length") in (None, "")
+    return missing or body.get("route_type") == "auto"
+
+
+def build(client: HttpClient, body: dict[str, Any]) -> dict[str, Any]:
+    """Fill in what the page left out from the trail name and map view, then build."""
+    filled = None
+    if needs_guess(body):
+        name = str(body.get("name") or "").strip()
+        if not name:
+            raise BadRequest("name is required")
+        if body.get("route_type") not in (*planner.ROUTE_TYPES, "auto"):
+            raise BadRequest(f"route_type: one of auto, {', '.join(planner.ROUTE_TYPES)}")
+        if not body.get("view"):
+            raise BadRequest("Move the map to the park, or set the start.")
+        filled = guess.fill(
+            client,
+            name,
+            _bbox(body["view"], "view"),
+            _latlon(body["start"], "start") if body.get("start") else None,
+            body["route_type"],
+            _number(body, "length"),
+        )
+        given = {
+            "start": filled.start,
+            "start_name": filled.start_name,
+            "route_type": filled.route_type,
+            "length": filled.length,
+        }
+        body = {**body, **{k: v for k, v in given.items() if v is not None}}
+        if filled.segment_names:
+            extra = [n for n in _names(body, "segment_names") if n not in filled.segment_names]
+            body["segment_names"] = [*filled.segment_names, *extra]
+            body["require_segments"] = True
+            body["fit_length"] = body.get("fit_length") or filled.fit_length
+    result = run_build(client, request_from_json(body))
+    if filled:
+        result["filled"] = asdict(filled)
+    return result
 
 
 def run_build(client: HttpClient, req: planner.Request) -> dict[str, Any]:
@@ -169,10 +220,11 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(size) or b"{}")
             if not isinstance(body, dict):
                 raise BadRequest("expected a JSON object")
-            req = request_from_json(body)
+            if not needs_guess(body):
+                request_from_json(body)  # reject a bad form before any network call
         except (ValueError, planner.PlanError) as exc:
             return self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-        self._guarded(lambda client: run_build(client, req))
+        self._guarded(lambda client: build(client, body))
 
     def _places(self, query: dict[str, list[str]]) -> None:
         q = (query.get("q") or [""])[0].strip()
@@ -200,6 +252,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             with HttpClient(self.server.config) as client:
                 result = work(client)
+        except BadRequest as exc:
+            return self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         except (planner.PlanError, ServiceError) as exc:
             return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": str(exc)})
         except Exception as exc:  # the page shows it; the server keeps running

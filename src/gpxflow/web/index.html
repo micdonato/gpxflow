@@ -76,7 +76,7 @@
       <button type="button" id="pickStart">Pick on map</button>
     </div>
     <ul id="results"></ul>
-    <div class="hint" id="startName">Find the park, then pick a trailhead or click the map.</div>
+    <div class="hint" id="startName">Optional: with the map on the park, Run starts at the trailhead nearest the trail.</div>
     <details class="adv"><summary>Advanced</summary>
       <label for="start">Start lat, lon</label>
       <input id="start" type="text" placeholder="lat, lon">
@@ -84,7 +84,7 @@
 
     <div class="row">
       <div><label for="type">Route type</label>
-        <select id="type"><option value="loop">Loop</option><option value="out-and-back">Out &amp; back</option><option value="point-to-point">Point to point</option></select></div>
+        <select id="type"><option value="auto">Auto, from the trail</option><option value="loop">Loop</option><option value="out-and-back">Out &amp; back</option><option value="point-to-point">Point to point</option></select></div>
       <div><label for="units">Units</label>
         <select id="units"><option value="metric">km, m</option><option value="imperial">mi, ft</option></select></div>
     </div>
@@ -97,11 +97,11 @@
     </div>
 
     <div class="row">
-      <div><label for="length">Length <span class="u-len"></span></label><input id="length" type="number" step="any" min="0" required></div>
+      <div><label for="length">Length <span class="u-len"></span></label><input id="length" type="number" step="any" min="0"></div>
       <div><label for="gain">Gain <span class="u-ele"></span></label><input id="gain" type="number" step="any" min="0"></div>
       <div><label for="maxEle">Max elev. <span class="u-ele"></span></label><input id="maxEle" type="number" step="any"></div>
     </div>
-    <div class="hint">Copy these from the trail's AllTrails page.</div>
+    <div class="hint">Optional: copy them from the trail's AllTrails page to check the route against it. Left blank, it walks the whole trail as OpenStreetMap maps it.</div>
 
     <label for="segments">Named trails</label>
     <textarea id="segments" placeholder="one per line, e.g.&#10;Bootjack Trail&#10;Ben Johnson Trail"></textarea>
@@ -161,7 +161,8 @@ const imperial = () => $("units").value === "imperial";
 const toM = (v, kind) => v === "" ? null : parseFloat(v) * (imperial() ? (kind === "len" ? MI : FT) : (kind === "len" ? 1000 : 1));
 function fmtLen(m) { return imperial() ? `${(m / MI).toFixed(2)} mi` : `${(m / 1000).toFixed(2)} km`; }
 function fmtEle(m) { return imperial() ? `${Math.round(m / FT)} ft` : `${Math.round(m)} m`; }
-function fmtShort(m) { return imperial() ? `${Math.round(m / FT)} ft` : `${Math.round(m)} m`; }
+// Walked distances: miles or km, falling back to ft or m for short stretches.
+function fmtShort(m) { return m >= (imperial() ? MI / 10 : 1000) ? fmtLen(m) : imperial() ? `${Math.round(m / FT)} ft` : `${Math.round(m)} m`; }
 function lines(id) { return $(id).value.split("\n").map(s => s.trim()).filter(Boolean); }
 
 function updateUnits() {
@@ -250,17 +251,19 @@ async function findHeads() {
 
 function formOptions() {
   const start = parseLatLon($("start").value);
-  if (!start) throw new Error("Set the start: Trailheads in view, or Pick on map.");
+  const b = map.getBounds();
   const type = $("type").value;
   const end = type === "point-to-point" ? parseLatLon($("end").value) : null;
   if (type === "point-to-point" && !end) throw new Error("A point-to-point route needs a finish.");
   const length = toM($("length").value, "len");
-  if (!length) throw new Error("Enter the length from AllTrails.");
+  if (!$("name").value.trim()) throw new Error("Enter the trail's name.");
+  if (!start && map.getZoom() < 12) throw new Error("Zoom the map in on the park first, or set the start.");
   return {
     name: $("name").value.trim(), start, start_name: startName, route_type: type, end,
     length, gain: toM($("gain").value, "ele"), max_ele: toM($("maxEle").value, "ele"),
     segment_names: lines("segments"), anchor_names: lines("anchors"),
     require_segments: $("require").checked, fit_length: $("fit").checked,
+    view: [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()],
   };
 }
 
@@ -311,17 +314,19 @@ function metricLine(label, m, fmt) {
 }
 
 function renderRun(run) {
-  const s = run.result.summary, o = run.opts, v = s.validation;
-  const flags = [o.route_type, o.require_segments && "every named trail", o.fit_length && "fit length"].filter(Boolean).join(" · ");
+  const s = run.result.summary, o = run.opts, v = s.validation, f = run.result.filled;
+  const flags = [f?.route_type || o.route_type, o.require_segments && "every named trail", o.fit_length && "fit length"].filter(Boolean).join(" · ");
   const kids = [
     el("header", {},
       el("input", { type: "checkbox", ...(run.visible ? { checked: "" } : {}), title: "show on map", onchange: e => toggle(run, e.target.checked) }),
       el("strong", {}, `Run ${run.n}`, run.reversed ? el("span", { class: "opts" }, " · reversed") : null),
       el("span", { class: s.strayed ? "miss" : "" }, s.strayed ? "strays" : "")),
     el("div", { class: "opts" }, `${o.name} · ${flags}`),
-    metricLine("Length", v.length, fmtLen),
+    f?.length ? el("div", { class: "metric" }, `Length: ${fmtLen(v.length.actual)} (OSM's trail: ${fmtLen(f.trail_m)}; no AllTrails length to check)`)
+              : metricLine("Length", v.length, fmtLen),
     metricLine("Gain", v.gain, fmtEle),
   ];
+  if (f) kids.push(el("div", { class: "opts" }, ...f.notes.flatMap(t => [t, el("br")])));
   if (s.segments.length) {
     kids.push(el("ul", {}, ...s.segments.map(c => el("li", {},
       `${c.name}: `, c.used ? fmtShort(c.used_m) : el("span", { class: "miss" }, c.found ? (c.touched ? "touched, not walked" : "not walked") : "not in OSM")))));
@@ -368,7 +373,7 @@ function download(run) {
 
 function loadOptions(o) {
   $("name").value = o.name;
-  setPoint("start", o.start, o.start_name);
+  if (o.start) setPoint("start", o.start, o.start_name);
   $("type").value = o.route_type; $("endRow").hidden = o.route_type !== "point-to-point";
   if (o.end) setPoint("end", o.end);
   const back = (v, kind) => v == null ? "" : +(v / (imperial() ? (kind === "len" ? MI : FT) : (kind === "len" ? 1000 : 1))).toFixed(kind === "len" ? 2 : 0);

@@ -110,6 +110,9 @@ def test_bad_request_says_what_is_wrong(srv: server.GpxflowServer) -> None:
     status, raw = _call(srv, "POST", "/api/build", {**LOOP, "start": "here"})
     assert status == 400 and "start" in json.loads(raw)["error"]
     assert _call(srv, "GET", "/api/places?q=")[0] == 400
+    no_start = {k: v for k, v in LOOP.items() if k != "start"}
+    status, raw = _call(srv, "POST", "/api/build", no_start)
+    assert status == 400 and "Move the map" in json.loads(raw)["error"]
     assert _call(srv, "GET", "/api/trailheads?bbox=1,2,3")[0] == 400
     status, raw = _call(srv, "GET", "/api/trailheads?bbox=37,-123,38,-122")
     assert status == 400 and "Zoom in" in json.loads(raw)["error"]
