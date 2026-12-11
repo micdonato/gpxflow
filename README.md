@@ -26,8 +26,10 @@ Download `gpxflow-<version>.dmg` from
 [Releases](https://github.com/micdonato/gpxflow/releases), open it and drag gpxflow to
 Applications.
 
-Type the trail name, move the map to the park, press **Run**. In a big park (Yosemite, say),
-Run finds the trail by name and zooms to it; if the name is in more than one place, it asks
+Find the area first: search the park under **Start** and press **Go**, or zoom the map in on it.
+Then type the trail name and press **Run**. Run looks for the trail in what the map shows, so
+the closer the zoom, the faster it runs. Zoomed out on a big park (Yosemite, say), Run finds
+the trail by name and zooms to it; if the name is in more than one place, it asks
 which. Each run gets a line with its length and gain, a **Reverse** button and a GPX download,
 which opens a Save dialog.
 
@@ -94,6 +96,24 @@ gpxflow build --name "Mission Peak Loop from Stanford Avenue Staging Area" \
 gpxflow open --name "Mission Peak Loop" --area "Mission Peak Regional Preserve" --length 9817 --type loop
 ```
 
+## Examples
+
+**Clouds Rest, Yosemite.** Search "Yosemite" under Start and press Go, type "Clouds Rest" as
+the trail name and press Run. Run zooms in on Clouds Rest and builds about 30 km: in
+OpenStreetMap, Clouds Rest Trail runs from Tenaya Lake over the summit and down to the
+valley, and Run walks all of it.
+
+**Clouds Rest to the summit and back.** Same, with "Clouds Rest" under Places to pass. On an
+out and back the last place to pass is where you turn around: about 19.5 km from Sunrise
+Lakes Trailhead, as most hikes there go (AllTrails: 12.6 mi, 3,038 ft).
+
+**Matching another app's hike.** Copy its length, gain and highest point into the form. Run
+picks the route whose length fits and checks the gain against yours.
+
+**Closed trails.** Berry Creek Falls via Skyline, Big Basin: Run builds about 10.8 km and
+warns that a trail on the way is closed (fire closure in OpenStreetMap). Closed trails are
+never routed.
+
 ## Report a miss
 
 Press **Report a miss** on the run. GitHub opens an issue with the run already described. Add
@@ -102,7 +122,8 @@ that.
 
 ## Slow runs
 
-Most of the wait is Overpass, the shared OpenStreetMap query service: 30–80 s a call, sometimes
+Zoom in on the park before pressing Run: Run downloads the trails in the map view, so a
+smaller view is a smaller download. Most of the wait is Overpass, the shared OpenStreetMap query service: 30–80 s a call, sometimes
 "at capacity" (retry after ~20 s). Repeat runs on the same trail reuse the download. Have your
 own Overpass? Set `overpass_url`.
 

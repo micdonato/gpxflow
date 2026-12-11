@@ -10,7 +10,7 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); }
   body { display: grid; grid-template-columns: 380px 1fr; }
-  aside { overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 14px 16px 40px; }
+  aside { position: relative; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 14px 16px 40px; }
   main { position: relative; height: 100%; display: flex; flex-direction: column; }
   #map { flex: 1; min-height: 0; }
   #profile { height: 170px; border-top: 1px solid var(--line); background: #fff; position: relative; }
@@ -44,7 +44,7 @@
   /* "?" by a label: click for what the field does. */
   button.q { display: inline-block; width: 17px; height: 17px; padding: 0; margin-left: 5px; border-radius: 50%; font-size: 11px; line-height: 15px; font-weight: 600; color: var(--muted); vertical-align: 1px; }
   button.q[aria-expanded="true"] { background: #1d5fbf; border-color: #1d5fbf; color: #fff; }
-  .hint-pop { font-size: 12px; font-weight: normal; color: var(--fg, #222); background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin: 4px 0 2px; }
+  .hint-pop { position: absolute; left: 16px; right: 16px; z-index: 5; box-shadow: 0 3px 12px rgba(0,0,0,.18); font-size: 12px; font-weight: normal; color: var(--fg, #222); background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin: 4px 0 2px; }
   button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
   button:hover { border-color: #9aa4ab; }
   button.primary { background: #1d5fbf; border-color: #1d5fbf; color: #fff; font-weight: 600; width: 100%; padding: 9px; margin-top: 14px; }
@@ -93,7 +93,7 @@
     <label for="name">Trail name</label>
     <input id="name" type="text" required placeholder="e.g. Mission Peak Trail">
 
-    <label for="place">Start</label>
+    <label for="place">Start <span style="font-weight:normal;color:var(--muted)">(finding the area first speeds up the run)</span></label>
     <div class="row">
       <input id="place" type="text" placeholder="park or place, e.g. Muir Woods">
       <button type="button" id="findPlace" style="flex:0 0 auto">Go</button>
@@ -432,7 +432,7 @@ const WAIT_LINES = [
 // What each field does, behind a "?" by its label. Kept short: one example beats a paragraph.
 const HINTS = {
   name: "The trail's name, as the park or another app gives it. With the map on the park, that's enough: Run finds the trail in OpenStreetMap and walks it. Zoomed out on a big park, Run finds the trail by name and zooms to it.",
-  place: "Where the hike begins. Left empty, Run starts at the trailhead nearest the trail. To match another app's hike, set its trailhead: search a place and press Go, pick one from Trailheads in view, or click the map with Pick on map.",
+  place: "Find the area first: type the park here and press Go, or zoom the map in on it. Run looks for the trail in what the map shows, so the closer the zoom, the less it downloads and the faster it runs. Zoomed out on a big park, Run finds the trail by name and zooms in for you, which takes longer. Then the start itself: left empty, Run starts at the trailhead nearest the trail. To match another app's hike, set its trailhead: search a place and press Go, pick one from Trailheads in view, or click the map with Pick on map.",
   type: "Auto reads Loop or Out and back from the name (\"… Loop\"); otherwise a trail that closes on itself is a loop, and one that doesn't is out and back. Point to point asks for a finish.",
   length: "Optional, to match a hike as another app or a guide gives it (AllTrails, say): copy its length, gain and highest point. Run then picks the route whose length fits and checks the gain against yours. Left blank, it walks the whole trail as OpenStreetMap maps it.",
   segments: "The trails the hike follows, in order, as its page names them. Run favours them; tick Walk every named trail to walk each one end to end.",
@@ -448,9 +448,22 @@ function addHints() {
     const pop = el("div", { class: "hint-pop", hidden: "" }, text);
     after.after(pop);
     const q = el("button", { type: "button", class: "q", "aria-expanded": "false", title: "What's this?" }, "?");
-    q.onclick = e => { e.preventDefault(); pop.hidden = !pop.hidden; q.setAttribute("aria-expanded", String(!pop.hidden)); };
+    q.onclick = e => {
+      e.preventDefault(); e.stopPropagation();
+      const open = pop.hidden;
+      closeHints();
+      pop.hidden = !open; q.setAttribute("aria-expanded", String(open));
+    };
     label.append(q);
   }
+  // Hints float over the form; a click elsewhere or Esc closes them.
+  document.addEventListener("click", e => { if (!e.target.closest(".hint-pop")) closeHints(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") closeHints(); });
+}
+
+function closeHints() {
+  for (const p of document.querySelectorAll(".hint-pop")) p.hidden = true;
+  for (const b of document.querySelectorAll("button.q")) b.setAttribute("aria-expanded", "false");
 }
 
 // Zoomed out too far to search the trail network: find the trail's name with the place search,
