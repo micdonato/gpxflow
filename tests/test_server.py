@@ -224,3 +224,22 @@ def test_open_prints_the_filled_link(monkeypatch: pytest.MonkeyPatch, capsys) ->
     assert capsys.readouterr().out.strip() == (
         "http://127.0.0.1:9/#name=Redwood+Trail&place=Big+Basin&type=loop&length=1046"
     )
+
+
+def test_a_length_the_page_left_out_is_never_matched(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Upper Rogue Valley Trail, no length: the whole-trail stand-in only ranks candidates,
+    # so a route 13% longer than it must not warn that it strays.
+    from gpxflow import guess
+
+    seen: list[planner.Request] = []
+    filled = guess.Filled(start=(37.33, -122.09), route_type="out-and-back", length=4820.0)
+    monkeypatch.setattr(guess, "fill", lambda *a, **k: (filled, None))
+    monkeypatch.setattr(server, "run_build", lambda c, req, d: seen.append(req) or {})
+    body = {
+        "name": "Upper Rogue Valley Trail",
+        "route_type": "auto",
+        "view": [37.3, -122.1, 37.4, -122.0],
+    }
+    server.build(None, dict(body))  # type: ignore[arg-type]
+    server.build(None, {**body, "length": 5000})  # type: ignore[arg-type]
+    assert [r.length_guessed for r in seen] == [True, False]

@@ -139,6 +139,7 @@ def page_text(text: str) -> str:
 def build(client: HttpClient, body: dict[str, Any]) -> dict[str, Any]:
     """Fill in what the page left out from the trail name and map view, then build."""
     filled = data = None
+    own_length = body.get("length") not in (None, "")
     if needs_guess(body):
         name = str(body.get("name") or "").strip()
         if not name:
@@ -177,7 +178,8 @@ def build(client: HttpClient, body: dict[str, Any]) -> dict[str, Any]:
             body["require_segments"] = True
             body["fit_length"] = body.get("fit_length") or filled.fit_length
     req = request_from_json(body)
-    req.length_guessed = bool(filled and filled.turnaround)
+    # No length given: guess.fill's stand-in only ranks the candidates; nothing to match.
+    req.length_guessed = bool(filled) and not own_length
     result = run_build(client, req, data)
     if filled:
         result["filled"] = asdict(filled)
