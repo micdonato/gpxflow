@@ -119,14 +119,23 @@ we'll run one. If you already have an Overpass instance, set `overpass_url` (see
 
 ### With Claude Code
 
-The `trail-planner` skill in `.claude/skills/` drives the whole flow from a request like
-"a 10 km loop near Fremont with a summit": AllTrails search, name extraction, `resolve`,
-`build`, and a conditions brief where every item carries its source and date. It needs the
-AllTrails MCP:
+Install gpxflow as a Claude Code plugin, in Claude Code:
 
-```sh
-claude mcp add alltrails --transport http https://www.alltrails.com/mcp
 ```
+/plugin install gpxflow --marketplace micdonato/gpxflow
+```
+
+(Before Claude Code 2.1.275: `/plugin marketplace add micdonato/gpxflow`, then
+`/plugin install gpxflow@gpxflow`.) It needs [uv](https://docs.astral.sh/uv/), which runs the
+gpxflow CLI from the plugin's own copy; the first run takes a minute to set it up.
+
+The plugin brings the `trail-planner` skill, which drives the whole flow from a request like
+"a 10 km loop near Fremont with a summit": it finds trails with AllTrails' connector (which
+the plugin also brings; `/mcp` shows it), lists the candidates, rebuilds the one you pick from
+OpenStreetMap, writes the GPX, and gives a conditions brief where every item carries its source
+and date. Or it sets a trail up in the map page for you to run ("set up Mission Peak in
+gpxflow"). Inside this repo, the skill is there without installing anything
+(`.claude/skills/trail-planner` links to `skills/`).
 
 ## How it works
 

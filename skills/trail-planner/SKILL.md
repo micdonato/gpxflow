@@ -9,10 +9,17 @@ AllTrails is for **discovery only**: its MCP gives names, stats and description 
 coordinates or geometry. Every coordinate comes from OpenStreetMap through `gpxflow`, and
 AllTrails' numbers are only targets to validate against.
 
-Setup, if the AllTrails tools are missing:
-`claude mcp add alltrails --transport http https://www.alltrails.com/mcp`
+Setup, if the AllTrails tools are missing: installed as the gpxflow plugin, the plugin brings
+them (`/mcp` shows `alltrails`; it may need enabling there). Otherwise:
+`claude mcp add alltrails --transport http https://www.alltrails.com/mcp`. Any AllTrails tools
+will do (a claude.ai AllTrails connector too): use whichever are available.
 
-Run the CLI as `gpxflow …` (installed) or `uv run gpxflow …` inside the repo.
+Where this file says `gpxflow …`, run the CLI from the plugin's own copy:
+`uv run -q --no-dev --frozen --project "${CLAUDE_PLUGIN_ROOT}" gpxflow …`. Inside the gpxflow
+repo itself (no plugin), `uv run gpxflow …`; or plain `gpxflow …` if it's installed. It needs
+[uv](https://docs.astral.sh/uv/): if `uv` is missing, tell the user to install it
+(`curl -LsSf https://astral.sh/uv/install.sh | sh`, or `brew install uv`) and stop. The first
+run sets up its Python environment, which takes a minute.
 
 ## Set it up in gpxflow (when asked to export, set up or open a trail there)
 

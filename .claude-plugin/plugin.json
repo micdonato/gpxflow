@@ -1,0 +1,13 @@
+{
+  "name": "gpxflow",
+  "version": "0.1.0",
+  "description": "Plan a hike in Claude Code: find a trail, rebuild it from OpenStreetMap as a GPX for your map app, check the conditions, or set it up in gpxflow's map page. Brings the trail-planner skill, the gpxflow CLI (run through uv) and the AllTrails connector for finding trails.",
+  "author": { "name": "micdonato" },
+  "homepage": "https://github.com/micdonato/gpxflow",
+  "repository": "https://github.com/micdonato/gpxflow",
+  "license": "MIT",
+  "keywords": ["hiking", "gpx", "openstreetmap", "trails"],
+  "mcpServers": {
+    "alltrails": { "type": "http", "url": "https://www.alltrails.com/mcp" }
+  }
+}

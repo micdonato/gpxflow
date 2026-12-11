@@ -1,0 +1,14 @@
+{
+  "name": "gpxflow",
+  "owner": { "name": "micdonato" },
+  "description": "gpxflow: hiking routes from OpenStreetMap, as GPX.",
+  "plugins": [
+    {
+      "name": "gpxflow",
+      "source": "./",
+      "description": "Plan a hike: find a trail, rebuild it from OpenStreetMap as a GPX, check the conditions, or set it up in gpxflow's map page.",
+      "homepage": "https://github.com/micdonato/gpxflow",
+      "category": "productivity"
+    }
+  ]
+}
