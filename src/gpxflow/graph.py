@@ -240,7 +240,7 @@ def segment_edges(g: nx.Graph, name: str) -> list[Edge]:
 @dataclass
 class SegmentUse:
     name: str
-    used_m: float  # length of the route on this trail
+    used_m: float  # metres walked on this trail, counting each pass
     network_m: float  # length of this trail in the graph
     touched: bool = False  # the route passes one of its nodes (e.g. a junction at its end)
 
@@ -258,13 +258,13 @@ class SegmentUse:
 
 
 def segment_coverage(g: nx.Graph, route: Route, names: Sequence[str]) -> list[SegmentUse]:
-    on_route = {frozenset(e) for e in itertools.pairwise(route.nodes)}
+    passes = Counter(frozenset(e) for e in itertools.pairwise(route.nodes))  # walked twice → 2
     route_nodes = set(route.nodes)
     out = []
     for name in names:
         edges = segment_edges(g, name)
         network = sum(g[u][v]["length"] for u, v in edges)
-        used = sum(g[u][v]["length"] for u, v in edges if frozenset((u, v)) in on_route)
+        used = sum(g[u][v]["length"] * passes[frozenset((u, v))] for u, v in edges)
         touched = any(u in route_nodes or v in route_nodes for u, v in edges)
         out.append(SegmentUse(name, used, network, touched))
     return out

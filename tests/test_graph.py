@@ -153,6 +153,14 @@ def test_segment_coverage_reports_unused_trails() -> None:
     assert not ghost.found and not ghost.used
 
 
+def test_segment_coverage_counts_each_pass() -> None:
+    g = graph.build_graph(_ladder(), [])
+    (once,) = graph.segment_coverage(g, graph.route_from_nodes(g, [1, 2, 3], "t"), ["East Trail"])
+    back = graph.route_from_nodes(g, [1, 2, 3, 2, 1], "t")
+    (twice,) = graph.segment_coverage(g, back, ["East Trail"])
+    assert twice.used_m == pytest.approx(2 * once.used_m)
+
+
 def test_drop_spurs() -> None:
     assert graph.drop_spurs([0, 1, 2, 3, 2, 1, 4]) == [0, 1, 4]
     assert graph.drop_spurs([0, 1, 1, 2, 0]) == [0, 1, 2, 0]  # a loop is not a spur
