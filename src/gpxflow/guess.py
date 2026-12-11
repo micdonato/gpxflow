@@ -90,6 +90,21 @@ def match_trail(name: str, ways: list[overpass.Way]) -> Trail | None:
     )
 
 
+def lead(trail: Trail, name: str) -> Trail:
+    """The part of the trail its name lists first: AllTrails names a route's trails in walking
+    order ('Dool Trail and Johansen Road and Gazos Creek Road Loop'), so it starts there."""
+    parts = parse_trail_name(name).parts
+    if len(parts) < 2:
+        return trail
+    scores = {n: similarity(parts[0], n) for n in trail.names}
+    best = max(scores.values(), default=0.0)
+    if best < MATCH_THRESHOLD:
+        return trail
+    names = [n for n in trail.names if scores[n] >= best - TIE]
+    ways = [w for w in trail.ways if w.name in names]
+    return Trail(names, ways, False, sum(path_length(w.geometry) for w in ways))
+
+
 def _no_trail(name: str) -> PlanError:
     return PlanError(
         f"No trail called {name!r} in the map view. Move the map to it, or check the name."
@@ -163,13 +178,14 @@ def fill(
     out = Filled(trail_m=trail.length)
     out.notes.append(f"Trail: {' + '.join(trail.names)} in OSM.")
     if start is None:
-        heads = sorted(start_points(data), key=lambda p: trail.distance(p.latlon))
-        if heads and trail.distance(heads[0].latlon) <= TRAILHEAD_REACH_M:
+        first = lead(trail, name)
+        heads = sorted(start_points(data), key=lambda p: first.distance(p.latlon))
+        if heads and first.distance(heads[0].latlon) <= TRAILHEAD_REACH_M:
             out.start, out.start_name = heads[0].latlon, heads[0].name or _start_kind(heads[0])
         else:
             s, w, n, e = view
-            out.start = trail.nearest_point(((s + n) / 2, (w + e) / 2))
-            out.start_name = trail.names[0]
+            out.start = first.nearest_point(((s + n) / 2, (w + e) / 2))
+            out.start_name = first.names[0]
         out.notes.append(f"Start: {out.start_name}, the nearest place to the trail.")
         start = out.start
     if route_type == "auto":

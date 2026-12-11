@@ -58,3 +58,19 @@ def test_given_values_are_kept(config: Config) -> None:
 def test_unknown_trail_says_move_the_map(config: Config) -> None:
     with _client(config, False) as client, pytest.raises(PlanError, match="Move the map"):
         guess.fill(client, "Half Dome Trail", VIEW, None, "auto", None)
+
+
+def test_start_goes_by_the_first_trail_the_name_lists() -> None:
+    def way(i: int, name: str, lon: float) -> overpass.Way:
+        return overpass.Way(i, [i * 10, i * 10 + 1], [(37.17, lon), (37.18, lon)], {"name": name})
+
+    ways = [way(1, "Dool Trail", -122.22), way(2, "Johansen Road", -122.25),
+            way(3, "Gazos Creek Road", -122.33)]  # fmt: skip
+    name = "Dool Trail and Johansen Road and Gazos Creek Road Loop"
+    trail = guess.match_trail(name, ways)
+    assert trail is not None and len(trail.names) == 3
+    first = guess.lead(trail, name)
+    assert first.names == ["Dool Trail"]
+    # A lot at Gazos Creek Road's far end touches the trail, but not where AllTrails starts.
+    assert first.distance((37.175, -122.33)) > 5000 > first.distance((37.175, -122.221))
+    assert guess.lead(trail, "Redwood Trail") is trail
