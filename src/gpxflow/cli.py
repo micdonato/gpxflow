@@ -140,8 +140,6 @@ def cmd_build(args: argparse.Namespace, client: HttpClient) -> int:
         print(f"geometry: {p.track.source} ({p.route.strategy})")
         print(_delta(v.length))
         print(_delta(v.gain))
-        if v.brouter_ascend is not None:
-            print(f"BRouter filtered ascend: {v.brouter_ascend:.0f} m")
         if p.direction:
             print(f"loop direction: {p.direction} ({p.direction_note})")
         if p.coverage:

@@ -72,8 +72,12 @@ def track_gain(track: Track) -> float | None:
 
 
 def validate(track: Track, target_length: float, target_gain: float | None) -> Validation:
+    # BRouter's filtered ascend smooths SRTM's point-to-point jitter; summing the raw
+    # points over-counts it (Dool loop, Big Basin: 776 m raw vs 570 m filtered vs
+    # AllTrails' 565 m). The raw sum is the fallback for tracks without it.
+    gain = track.ascend if track.ascend is not None else track_gain(track)
     return Validation(
         length=Metric("length", track.length, target_length, LENGTH_TOLERANCE),
-        gain=Metric("gain", track_gain(track), target_gain, GAIN_TOLERANCE),
+        gain=Metric("gain", gain, target_gain, GAIN_TOLERANCE),
         brouter_ascend=track.ascend,
     )

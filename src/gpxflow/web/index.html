@@ -21,10 +21,11 @@
   #profileInfo span { margin-right: 12px; font-variant-numeric: tabular-nums; }
   #panel { position: absolute; top: 10px; right: 10px; width: 330px; max-height: calc(100% - 40px - var(--profile-h, 0px)); overflow-y: auto; z-index: 1000; background: rgba(246,247,248,.96); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px 6px; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
   #panel h2 { margin-top: 8px; }
-  #panel h2 button { all: unset; cursor: pointer; display: flex; width: 100%; justify-content: space-between; }
-  #panel h2 button::after { content: "▾"; }
+  #panel h2 button { all: unset; cursor: pointer; display: flex; width: 100%; align-items: center; }
+  #runCount { margin-left: 6px; }
+  #panel h2 button::after { content: "▾"; margin-left: auto; padding-left: 12px; font-size: 18px; line-height: 1; color: #333; }
   #panel.collapsed { width: auto; min-width: 120px; }
-  #panel.collapsed h2 button::after { content: "▸"; margin-left: 12px; }
+  #panel.collapsed h2 button::after { content: "▸"; }
   #panel.collapsed > :not(h2) { display: none !important; }
   #panel:not(.has-runs) .when-runs { display: none; }
   .brand { display: flex; align-items: center; gap: 10px; margin: -14px -16px 14px; padding: 12px 16px; background: linear-gradient(135deg, #1f4d36, #2f6b4a); color: #fff; }
