@@ -38,6 +38,12 @@ Don't invent hints the text doesn't support.
 
 ## 3. Resolve names to coordinates
 
+**The start is optional.** Without `--start`, `build --area "<park>"` starts at the trailhead
+nearest the first trail the AllTrails name lists (names list trails in walking order), the
+same as serve's blank Start. Use that by default. Give `--start` only when the trailhead is
+easy to find: the name or getting-there text names it and `resolve` returns it as a clear
+top candidate. If `resolve` can't find it, don't guess coordinates: fall back to `--area`.
+
 ```
 gpxflow resolve "<trailhead>" --area "<park>" --kind trailhead --json
 gpxflow resolve "<summit>" --area "<park>" --kind peak --max-ele <max m> --json
@@ -51,7 +57,7 @@ few hundred metres apart, **ask the user** which one, showing name, kind and an 
 ## 4. Build the GPX
 
 ```
-gpxflow build --name "<AllTrails name>" --start LAT,LON --start-name "<trailhead>" \
+gpxflow build --name "<AllTrails name>" (--area "<park>" | --start LAT,LON --start-name "<trailhead>") \
   --type loop|out-and-back|point-to-point --length <m> --gain <m> --max-ele <m> \
   [--end LAT,LON] [--anchor-name "<summit>"] [--anchor LAT,LON] [--segment-name "<trail>" …] \
   [--require-segments] [-o <dir or file.gpx>] --json
@@ -59,7 +65,7 @@ gpxflow build --name "<AllTrails name>" --start LAT,LON --start-name "<trailhead
 
 The JSON gives `gpx` (path), `source` (`brouter` or `graph`), `validation` (length and gain,
 each with `actual`, `target`, `delta`, `relative`, `ok`), `brouter_ascend`, `direction`,
-`segments` (per named trail: `used_m`, `network_m`, `found` in OSM, `used`), `strayed`,
+`start`/`start_name` (when picked from `--area`: name it in the brief), `segments` (per named trail: `used_m`, `network_m`, `found` in OSM, `used`), `strayed`,
 `warnings`. Don't pass `--require-segments` on the first run.
 
 - `source: graph` means BRouter failed or strayed: the track has **no elevation** and gain is

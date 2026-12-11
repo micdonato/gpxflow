@@ -29,6 +29,11 @@ gpxflow build --name "Mission Peak Loop from Stanford Avenue Staging Area" \
   --type loop --length 9817 --gain 654 --max-ele 767 -o ~/hikes
 ```
 
+The start is optional: leave out `--start` and give `--area "<park>"`, and `build` starts at
+the trailhead nearest the first trail the name lists, as the browser page does. If the
+trailhead is easy to find (AllTrails names it and `resolve` finds it), give it: the route then
+starts where AllTrails' does.
+
 ```
 wrote ~/hikes/mission-peak-loop-from-stanford-avenue-staging-area.gpx
 geometry: brouter (loop via node 433553174 (reuse penalty x10))
@@ -57,7 +62,8 @@ gpxflow serve            # opens http://127.0.0.1:8765/
 ```
 
 A form for the same options. The trail name and a map on the park are enough: Run finds the
-trail in OSM, starts at the trailhead nearest it and walks all of it. A name that lists several
+trail in OSM, starts at the trailhead nearest it and walks all of it. If AllTrails names an
+easy-to-find trailhead, set Start to it instead (place search, **Trailheads in view**, or a map click). A name that lists several
 trails ("A and B and C Loop") also needs AllTrails' length, since its route uses only part of each.
 Repeat runs on the same trail reuse the map data already downloaded, so only the first waits on
 Overpass. Or find the park by name,

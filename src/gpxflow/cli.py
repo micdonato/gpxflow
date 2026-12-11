@@ -7,11 +7,11 @@ import json
 import sys
 from pathlib import Path
 
-from gpxflow import __version__, gpx, planner
+from gpxflow import __version__, gpx, guess, overpass, planner
 from gpxflow.config import load_config
 from gpxflow.geo import LatLon
 from gpxflow.http import HttpClient, ServiceError
-from gpxflow.resolve import resolve
+from gpxflow.resolve import area_bbox, resolve
 from gpxflow.validate import Metric
 
 EXIT_ERROR = 1
@@ -46,7 +46,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     b = sub.add_parser("build", help="plan a route and write GPX")
     b.add_argument("--name", required=True, help="trail name (AllTrails)")
-    b.add_argument("--start", type=latlon, required=True, metavar="LAT,LON")
+    b.add_argument("--start", type=latlon, metavar="LAT,LON",
+                   help="omit with --area: start at the trailhead nearest the first trail"
+                   " the name lists")  # fmt: skip
+    b.add_argument("--area", help="park the trail is in; needed without --start")
     b.add_argument("--start-name", help="trailhead name for the GPX waypoint")
     b.add_argument("--type", dest="route_type", required=True, choices=planner.ROUTE_TYPES)
     b.add_argument("--length", type=float, required=True, help="target length, metres")
@@ -107,16 +110,35 @@ def _delta(m: Metric) -> str:
             f"({m.delta:+.0f} m, {m.relative:+.1%}, ±{m.tolerance:.0%}) {flag}")  # fmt: skip
 
 
+def auto_start(
+    args: argparse.Namespace, client: HttpClient
+) -> tuple[LatLon, str | None, overpass.OsmData]:
+    """Start as serve picks it: the trailhead nearest the first trail the name lists."""
+    if not args.area:
+        raise planner.PlanError("give --start, or --area to pick the start from the trail name")
+    view = area_bbox(client, args.area, None, 0)
+    if view is None:
+        raise planner.PlanError(f"area not found: {args.area!r}")
+    filled, data = guess.fill(client, args.name, view, None, args.route_type, args.length)
+    if filled.start is None:
+        raise planner.PlanError("no trailhead found near the trail: give --start")
+    return filled.start, filled.start_name, data
+
+
 def cmd_build(args: argparse.Namespace, client: HttpClient) -> int:
+    start, start_name, data = args.start, args.start_name, None
+    if start is None:
+        start, picked, data = auto_start(args, client)
+        start_name = start_name or picked
     req = planner.Request(
-        name=args.name, start=args.start, route_type=args.route_type,
-        target_length=args.length, target_gain=args.gain, start_name=args.start_name,
+        name=args.name, start=start, route_type=args.route_type,
+        target_length=args.length, target_gain=args.gain, start_name=start_name,
         end=args.end, vias=args.via, anchors=args.anchor, anchor_names=args.anchor_name,
         segment_names=args.segment_name, require_segments=args.require_segments,
         fit_length=args.fit_length,
         max_ele=args.max_ele, use_brouter=not args.no_brouter, reverse=args.reverse,
     )  # fmt: skip
-    p = planner.plan(client, req)
+    p = planner.plan(client, req, data)
     xml = gpx.build(req.name, p.track, planner.waypoints(p), planner.description(p))
     out = args.output
     if out is not None and out.suffix.lower() == ".gpx":
@@ -134,9 +156,12 @@ def cmd_build(args: argparse.Namespace, client: HttpClient) -> int:
 
     v = p.validation
     if args.json:
-        print(json.dumps(planner.summary(p, str(path)), indent=2))
+        auto = {"start": list(start), "start_name": start_name} if args.start is None else {}
+        print(json.dumps({**planner.summary(p, str(path)), **auto}, indent=2))
     else:
         print(f"wrote {path}")
+        if args.start is None:
+            print(f"start: {start_name or 'unnamed'} ({start[0]:.6f},{start[1]:.6f}), picked")
         print(f"geometry: {p.track.source} ({p.route.strategy})")
         print(_delta(v.length))
         print(_delta(v.gain))

@@ -163,3 +163,9 @@ def test_reverse_flips_the_loop_and_keeps_the_trailhead(run, tmp_path: Path) -> 
     assert [(p.latitude, p.longitude) for p in rev.tracks[0].segments[0].points] == pts[::-1]
     assert rev.waypoints[0].name == fwd.waypoints[0].name
     assert (rev.waypoints[0].latitude, rev.waypoints[0].longitude) == pts[0]
+
+
+def test_build_without_start_needs_area(capsys: pytest.CaptureFixture[str]) -> None:
+    argv = ["build", "--name", "Some Loop", "--type", "loop", "--length", "1000"]
+    assert cli.main(argv) == cli.EXIT_ERROR
+    assert "--area" in capsys.readouterr().err
