@@ -71,6 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--strict", action="store_true", help="exit 2 if length or gain misses")
     b.add_argument("--debug", type=Path, metavar="DIR", help="write GeoJSON layers here")
     b.add_argument("--json", action="store_true")
+    b.add_argument("--reverse", action="store_true", help="walk it the other way (GPX + profile)")
     b.add_argument("--no-brouter", action="store_true", help="graph geometry, no elevation")
 
     s = sub.add_parser("serve", help="open a local web page to run and compare builds")
@@ -113,7 +114,7 @@ def cmd_build(args: argparse.Namespace, client: HttpClient) -> int:
         end=args.end, vias=args.via, anchors=args.anchor, anchor_names=args.anchor_name,
         segment_names=args.segment_name, require_segments=args.require_segments,
         fit_length=args.fit_length,
-        max_ele=args.max_ele, use_brouter=not args.no_brouter,
+        max_ele=args.max_ele, use_brouter=not args.no_brouter, reverse=args.reverse,
     )  # fmt: skip
     p = planner.plan(client, req)
     xml = gpx.build(req.name, p.track, planner.waypoints(p), planner.description(p))

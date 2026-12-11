@@ -94,7 +94,9 @@ def request_from_json(body: dict[str, Any]) -> planner.Request:
 def run_build(client: HttpClient, req: planner.Request) -> dict[str, Any]:
     """Plan one route and return everything the page draws for it."""
     p = planner.plan(client, req)
+    back = planner.reverse(p)
     xml = gpx.build(req.name, p.track, planner.waypoints(p), planner.description(p))
+    xml_back = gpx.build(req.name, back.track, planner.waypoints(back), planner.description(back))
     pos = p.graph.nodes
     named = {
         name: [[pos[u]["pos"], pos[v]["pos"]] for u, v in graph.segment_edges(p.graph, name)]
@@ -106,6 +108,8 @@ def run_build(client: HttpClient, req: planner.Request) -> dict[str, Any]:
                                                              strict=True)],
         "named": named,
         "gpx": xml,
+        "gpx_reversed": xml_back,
+        "reverse_warnings": back.warnings[len(p.warnings):],
         "filename": f"{gpx.slugify(req.name)}.gpx",
     }  # fmt: skip
 

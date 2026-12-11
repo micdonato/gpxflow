@@ -89,6 +89,7 @@ def test_build_returns_track_summary_and_gpx(srv: server.GpxflowServer) -> None:
     assert len(doc["track"]) > 100 and len(doc["track"][0]) == 3
     assert doc["named"]["Peak Trail"] and doc["gpx"].startswith("<?xml")
     assert doc["filename"].endswith(".gpx")
+    assert doc["gpx_reversed"] != doc["gpx"] and doc["reverse_warnings"] == []
 
 
 def test_foreign_host_is_refused(srv: server.GpxflowServer) -> None:

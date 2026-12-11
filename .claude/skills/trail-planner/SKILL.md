@@ -77,6 +77,8 @@ each with `actual`, `target`, `delta`, `relative`, `ok`), `brouter_ascend`, `dir
   goes out and comes back the same way, so it is not AllTrails' loop. Tell the user, ask them to
   find the return trail on AllTrails' map, and rerun with it added as a `--segment-name`. Don't
   guess the trail.
+- **The user wants to walk it the other way**: rerun with `--reverse`. Same route, GPX flipped,
+  trailhead waypoint unchanged; the deltas still compare with AllTrails' own direction.
 - Otherwise, if length misses by more than 10 %, try once more with better hints (an `--anchor`
   at the resolved summit), then report what you got. Don't loop.
 - For a second look, `--debug DIR` writes GeoJSON layers (`candidates.geojson`,

@@ -263,7 +263,7 @@ function addRun(opts, result) {
   if ($("showNamed").checked) group.addLayer(named);
   route.bindTooltip(`Run ${n}`, { sticky: true });
   const run = { n, color, opts, result, group, route, named, visible: true, node: el("div", { class: "run" }),
-                dist: cumulative(pts), hover: L.circleMarker(pts[0], { radius: 6, color: "#fff", weight: 2, fillColor: color, fillOpacity: 1 }) };
+                track: result.track, reversed: false, dist: cumulative(pts), hover: L.circleMarker(pts[0], { radius: 6, color: "#fff", weight: 2, fillColor: color, fillOpacity: 1 }) };
   run.node.style.setProperty("--c", color);
   runs.push(run);
   if (runs.length === 1) { $("runs").replaceChildren(); $("panel").classList.add("has-runs"); }
@@ -287,7 +287,7 @@ function renderRun(run) {
   const kids = [
     el("header", {},
       el("input", { type: "checkbox", ...(run.visible ? { checked: "" } : {}), title: "show on map", onchange: e => toggle(run, e.target.checked) }),
-      el("strong", {}, `Run ${run.n}`),
+      el("strong", {}, `Run ${run.n}`, run.reversed ? el("span", { class: "opts" }, " · reversed") : null),
       el("span", { class: s.strayed ? "miss" : "" }, s.strayed ? "strays" : "")),
     el("div", { class: "opts" }, `${o.name} · ${flags}`),
     metricLine("Length", v.length, fmtLen),
@@ -297,12 +297,14 @@ function renderRun(run) {
     kids.push(el("ul", {}, ...s.segments.map(c => el("li", {},
       `${c.name}: `, c.used ? fmtShort(c.used_m) : el("span", { class: "miss" }, c.found ? (c.touched ? "touched, not walked" : "not walked") : "not in OSM")))));
   }
-  if (s.warnings.length) {
-    kids.push(el("details", {}, el("summary", {}, `${s.warnings.length} warning${s.warnings.length > 1 ? "s" : ""}`),
-      el("ul", {}, ...s.warnings.map(w => el("li", {}, w)))));
+  const warnings = run.reversed ? [...s.warnings, ...(run.result.reverse_warnings || [])] : s.warnings;
+  if (warnings.length) {
+    kids.push(el("details", {}, el("summary", {}, `${warnings.length} warning${warnings.length > 1 ? "s" : ""}`),
+      el("ul", {}, ...warnings.map(w => el("li", {}, w)))));
   }
   kids.push(el("div", { class: "actions" },
     el("button", { type: "button", class: "small", onclick: () => download(run) }, "Download GPX"),
+    el("button", { type: "button", class: "small", title: "walk it the other way: flips the profile and the GPX", onclick: () => reverseRun(run) }, run.reversed ? "Original direction" : "Reverse"),
     el("button", { type: "button", class: "small", onclick: () => map.fitBounds(run.route.getBounds(), FIT) }, "Zoom to"),
     el("button", { type: "button", class: "small", onclick: () => loadOptions(run.opts) }, "Reuse options"),
     el("button", { type: "button", class: "small", onclick: () => removeRun(run) }, "Remove")));
@@ -316,6 +318,12 @@ function toggle(run, on) {
   run.node.classList.toggle("hidden", !on);
   drawProfile();
 }
+function reverseRun(run) {
+  run.reversed = !run.reversed;
+  run.track = run.reversed ? [...run.result.track].reverse() : run.result.track;
+  run.dist = cumulative(run.track);
+  renderRun(run); drawProfile();
+}
 function removeRun(run) {
   run.group.remove(); run.node.remove(); run.hover.remove();
   runs.splice(runs.indexOf(run), 1);
@@ -323,8 +331,8 @@ function removeRun(run) {
   drawProfile();
 }
 function download(run) {
-  const url = URL.createObjectURL(new Blob([run.result.gpx], { type: "application/gpx+xml" }));
-  const suffix = runs.length > 1 ? `-run${run.n}` : "";
+  const url = URL.createObjectURL(new Blob([run.reversed ? run.result.gpx_reversed : run.result.gpx], { type: "application/gpx+xml" }));
+  const suffix = (runs.length > 1 ? `-run${run.n}` : "") + (run.reversed ? "-reversed" : "");
   el("a", { href: url, download: run.result.filename.replace(/\.gpx$/, `${suffix}.gpx`) }).click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
@@ -380,7 +388,7 @@ function niceStep(span, count) {
 }
 let profileRuns = [], profileScale = null;
 function drawProfile() {
-  profileRuns = runs.filter(r => r.visible && r.result.track.some(t => t[2] != null));
+  profileRuns = runs.filter(r => r.visible && r.track.some(t => t[2] != null));
   const box = $("profile"), out = $("profileSvg");
   const show = profileRuns.length > 0;
   if (box.hidden === show) { box.hidden = !show; document.querySelector("main").style.setProperty("--profile-h", show ? "170px" : "0px"); map.invalidateSize({ pan: false }); }
@@ -389,7 +397,7 @@ function drawProfile() {
   const W = out.clientWidth, H = out.clientHeight, m = { l: 52, r: 14, t: 22, b: 22 };
   const lenUnit = imperial() ? MI : 1000, eleUnit = imperial() ? FT : 1;
   const maxD = Math.max(...profileRuns.map(r => r.dist[r.dist.length - 1])) / lenUnit;
-  const eles = profileRuns.flatMap(r => r.result.track.map(t => t[2]).filter(e => e != null)).map(e => e / eleUnit);
+  const eles = profileRuns.flatMap(r => r.track.map(t => t[2]).filter(e => e != null)).map(e => e / eleUnit);
   let lo = Math.min(...eles), hi = Math.max(...eles); if (hi - lo < 10) { lo -= 5; hi += 5; }
   const yStep = niceStep(hi - lo, 3); lo = Math.floor(lo / yStep) * yStep; hi = Math.ceil(hi / yStep) * yStep;
   const x = d => m.l + (d / maxD) * (W - m.l - m.r), y = e => H - m.b - ((e - lo) / (hi - lo)) * (H - m.t - m.b);
@@ -405,7 +413,7 @@ function drawProfile() {
   const unitLabel = svg("text", { class: "axis", x: 6, y: 14 }); unitLabel.textContent = imperial() ? "ft · mi" : "m · km"; out.append(unitLabel);
   for (const r of profileRuns) {
     let path = "", pen = false;
-    r.result.track.forEach((t, i) => {
+    r.track.forEach((t, i) => {
       if (t[2] == null) { pen = false; return; }
       path += `${pen ? "L" : "M"}${x(r.dist[i] / lenUnit).toFixed(1)},${y(t[2] / eleUnit).toFixed(1)}`; pen = true;
     });
@@ -423,7 +431,7 @@ function profileHover(ev) {
   for (const r of profileRuns) {
     if (d > r.dist[r.dist.length - 1]) { r.hover.remove(); continue; }
     let i = r.dist.findIndex(v => v >= d); if (i < 0) i = r.dist.length - 1;
-    const t = r.result.track[i];
+    const t = r.track[i];
     r.hover.setLatLng([t[0], t[1]]).addTo(map);
     info.push(el("span", { style: `color:${r.color}` }, `Run ${r.n}: ${fmtLen(d)}${t[2] != null ? " · " + fmtEle(t[2]) : ""}`));
   }

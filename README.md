@@ -46,7 +46,8 @@ summit waypoints import as a bookmark list.
 `--require-segments` (route through every segment name, end to end, in the order given),
 `--fit-length` (with `--require-segments`, loop or point-to-point: leave the last named trail
 where the route's length best matches `--length`, instead of at its point nearest the finish),
-`--json` (machine-readable summary), `--strict` (exit 2 if length misses ±10 % or gain ±20 %), `--debug DIR` (GeoJSON
+`--reverse` (walk it the other way: same route, GPX flipped; deltas still use AllTrails'
+direction), `--json` (machine-readable summary), `--strict` (exit 2 if length misses ±10 % or gain ±20 %), `--debug DIR` (GeoJSON
 layers for geojson.io), `--no-brouter` (graph geometry, no elevation).
 
 ### In the browser
@@ -57,7 +58,8 @@ gpxflow serve            # opens http://127.0.0.1:8765/
 
 A form for the same options: search for the trailhead (or pick it on the map), type the length,
 gain and named trails from AllTrails, press Run. Each run adds a line to the map with its
-deltas, warnings and metres per named trail, and a GPX download, so you can compare option sets
+deltas, warnings and metres per named trail, a GPX download and a Reverse button (flips the
+elevation profile under the map and the GPX), so you can compare option sets
 side by side with AllTrails' map in another tab. It listens on this computer only
 (`--port N`, `--no-browser`).
 

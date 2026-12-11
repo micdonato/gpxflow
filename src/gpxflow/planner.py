@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import networkx as nx
@@ -48,6 +48,7 @@ class Request:
     fit_length: bool = False
     max_ele: float | None = None
     use_brouter: bool = True
+    reverse: bool = False  # walk it the other way from the planned one
     top: int = TOP_CANDIDATES
 
     def __post_init__(self) -> None:
@@ -100,8 +101,10 @@ class Plan:
     @property
     def direction_note(self) -> str:
         if self.request.require_segments:
-            return "follows the required segment order"
-        return "arbitrary: AllTrails doesn't say"
+            note = "follows the required segment order"
+        else:
+            note = "arbitrary: AllTrails doesn't say"
+        return f"{note}, then reversed" if self.request.reverse else note
 
     @property
     def strayed(self) -> bool:
@@ -287,7 +290,20 @@ def plan(client: HttpClient, req: Request, data: OsmData | None = None) -> Plan:
     stray = stray_warning(req, result, coverage)
     if stray:
         warnings.insert(0, stray)
-    return Plan(req, data, g, routes, route, track, anchors, result, warnings, coverage)
+    p = Plan(req, data, g, routes, route, track, anchors, result, warnings, coverage)
+    return reverse(p) if req.reverse else p
+
+
+def reverse(p: Plan) -> Plan:
+    """The same route walked the other way. Validation is kept: it compares the route with
+    AllTrails' figures, which are for the planned direction."""
+    t = p.track
+    track = replace(t, points=t.points[::-1], elevations=t.elevations[::-1])
+    warnings = list(p.warnings)
+    if p.request.route_type == "point-to-point":
+        warnings.append("reversed: start and finish swap; the gain compared with AllTrails is "
+                        "for its direction, the climb this way differs")  # fmt: skip
+    return replace(p, request=replace(p.request, reverse=True), track=track, warnings=warnings)
 
 
 def signed_area(points: list[LatLon]) -> float:
@@ -301,10 +317,13 @@ def signed_area(points: list[LatLon]) -> float:
 
 def waypoints(p: Plan) -> list[gpx.Waypoint]:
     req = p.request
-    wps = [gpx.Waypoint(p.track.points[0], req.start_name or "Trailhead", "trailhead")]
+    start, end = p.track.points[0], p.track.points[-1]
+    if req.reverse:  # the trailhead is still where the planned route started
+        start, end = end, start
+    wps = [gpx.Waypoint(start, req.start_name or "Trailhead", "trailhead")]
     wps += [gpx.Waypoint(a.point, a.name, a.kind, a.ele) for a in p.anchors]
     if req.end is not None:
-        wps.append(gpx.Waypoint(p.track.points[-1], "End", "trailhead"))
+        wps.append(gpx.Waypoint(end, "End", "trailhead"))
     return wps
 
 
@@ -344,6 +363,7 @@ def summary(p: Plan, gpx_path: str | None = None) -> dict[str, Any]:
         "segments": [c.as_dict() for c in p.coverage],
         "require_segments": p.request.require_segments,
         "fit_length": p.request.fit_length,
+        "reverse": p.request.reverse,
         "strayed": p.strayed,
         "warnings": p.warnings,
     }

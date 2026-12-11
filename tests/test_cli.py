@@ -149,3 +149,17 @@ def test_required_length_miss_explains_and_offers_fit_length() -> None:
     assert "Longer" in stray(9171) and "--fit-length" in stray(9171)
     assert "Shorter" in stray(5000)
     assert "try --fit-length" not in stray(9171, fit_length=True)
+
+
+def test_reverse_flips_the_loop_and_keeps_the_trailhead(run, tmp_path: Path) -> None:
+    _, out = run([*LOOP, "--json", "-o", str(tmp_path / "f.gpx")], "loop")
+    _, back = run([*LOOP, "--json", "--reverse", "-o", str(tmp_path / "r.gpx")], "loop")
+    s, r = json.loads(out), json.loads(back)
+    assert r["reverse"] and {s["direction"], r["direction"]} == {"clockwise", "counter-clockwise"}
+    assert r["validation"] == s["validation"]  # still compared in AllTrails' direction
+    fwd = gpxpy.parse((tmp_path / "f.gpx").read_text())
+    rev = gpxpy.parse((tmp_path / "r.gpx").read_text())
+    pts = [(p.latitude, p.longitude) for p in fwd.tracks[0].segments[0].points]
+    assert [(p.latitude, p.longitude) for p in rev.tracks[0].segments[0].points] == pts[::-1]
+    assert rev.waypoints[0].name == fwd.waypoints[0].name
+    assert (rev.waypoints[0].latitude, rev.waypoints[0].longitude) == pts[0]
