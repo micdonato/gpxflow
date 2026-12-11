@@ -40,12 +40,12 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--near", type=latlon, metavar="LAT,LON")
     r.add_argument("--radius", type=float, default=15_000, help="metres around --near")
     r.add_argument("--kind", choices=("trailhead", "peak", "poi"))
-    r.add_argument("--max-ele", type=float, help="AllTrails max elevation, metres")
+    r.add_argument("--max-ele", type=float, help="the hike's max elevation, metres (optional)")
     r.add_argument("--limit", type=int, default=8)
     r.add_argument("--json", action="store_true")
 
     b = sub.add_parser("build", help="plan a route and write GPX")
-    b.add_argument("--name", required=True, help="trail name (AllTrails)")
+    b.add_argument("--name", required=True, help="trail name")
     b.add_argument("--start", type=latlon, metavar="LAT,LON",
                    help="omit with --area: start at the trailhead nearest the first trail"
                    " the name lists")  # fmt: skip
@@ -65,14 +65,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--segment-name",
         action="append",
         default=[],
-        help="named trail on the route (repeat, in AllTrails' order)",
+        help="named trail on the route (repeat, in the hike's order)",
     )
     b.add_argument("--require-segments", action="store_true",
                    help="route through every --segment-name, in the order given")  # fmt: skip
     b.add_argument("--fit-length", action="store_true",
                    help="with --require-segments: leave the last trail where the route's length"
                    " best matches --length (loop or point-to-point)")  # fmt: skip
-    b.add_argument("--max-ele", type=float, help="AllTrails max elevation, metres")
+    b.add_argument("--max-ele", type=float, help="the hike's max elevation, metres (optional)")
     b.add_argument("-o", "--output", type=Path, help="GPX file or directory (default: .)")
     b.add_argument("--strict", action="store_true", help="exit 2 if length or gain misses")
     b.add_argument("--debug", type=Path, metavar="DIR", help="write GeoJSON layers here")
@@ -84,15 +84,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--port", type=int, default=8765, help="local port (busy: any free one)")
     s.add_argument("--no-browser", action="store_true", help="don't open the browser")
     o = sub.add_parser("open", help="open the page with a trail's options filled in (no run)")
-    o.add_argument("--name", required=True, help="trail name (AllTrails)")
+    o.add_argument("--name", required=True, help="trail name")
     o.add_argument("--area", help="park or place: the page moves its map there")
     o.add_argument("--start", type=latlon, metavar="LAT,LON")
     o.add_argument("--start-name", help="trailhead name")
     o.add_argument("--start-side", choices=guess.START_SIDES, help="as build's")
     o.add_argument("--type", dest="route_type", choices=("auto", *planner.ROUTE_TYPES))
-    o.add_argument("--length", type=float, help="AllTrails length, metres")
-    o.add_argument("--gain", type=float, help="AllTrails elevation gain, metres")
-    o.add_argument("--max-ele", type=float, help="AllTrails max elevation, metres")
+    o.add_argument("--length", type=float, help="the hike's length to match, metres (optional)")
+    o.add_argument("--gain", type=float, help="the hike's elevation gain, metres (optional)")
+    o.add_argument("--max-ele", type=float, help="the hike's max elevation, metres (optional)")
     o.add_argument("--end", type=latlon, metavar="LAT,LON", help="point-to-point only")
     o.add_argument("--segment-name", action="append", default=[], help="named trail (repeat)")
     o.add_argument("--anchor-name", action="append", default=[], help="POI name to pass through")

@@ -150,8 +150,8 @@ def build(client: HttpClient, body: dict[str, Any]) -> dict[str, Any]:
             raise BadRequest("Move the map to the park, or set the start.")
         if _number(body, "length") is None and len(parse_trail_name(name).parts) > 1:
             raise BadRequest(
-                "This name lists several trails, and AllTrails' route uses only part of each: "
-                "copy its length from the AllTrails page into Length."
+                "This name lists several trails, and the hike's route uses only part of each: "
+                "copy its length from the hike's page (AllTrails, say) into Length."
             )
         filled, data = guess.fill(
             client,

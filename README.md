@@ -1,12 +1,16 @@
 # gpxflow
 
-Turn a trail you found on AllTrails into a GPX for [Organic Maps](https://organicmaps.app/),
-built entirely from open data: OpenStreetMap for the paths, BRouter for the track and its
-elevation.
+Name a trail, get a GPX of it for [Organic Maps](https://organicmaps.app/) or any app that
+imports GPX, built entirely from open data: OpenStreetMap for the paths, BRouter for the track
+and its elevation.
 
-AllTrails' MCP gives names, stats and description text, but no coordinates. So gpxflow finds
-the trailhead and summits in OSM **by name**, picks a route through the OSM path network that
-matches AllTrails' length, and uses AllTrails' length and gain only to check the result.
+The name and the park are enough: gpxflow finds the trail in OSM **by name**, starts at a
+trailhead by it and walks it as OpenStreetMap maps it. Everything else is optional. A length,
+a gain and the trails along the way are there for when you want the same hike as another app
+or a guidebook describes it (AllTrails, say, or a park's own page): gpxflow then picks the
+route whose length best matches yours and checks its gain against yours. It isn't affiliated
+with any of those apps and needs none of their data beyond the few figures you read off a
+trail page.
 
 ## Install
 
@@ -67,18 +71,27 @@ same page with those options filled in (starting it if needed); press Run. The l
 carries the options, so Claude, or anything else, can hand a trail to the page.
 
 A form for the same options. The trail name and a map on the park are enough: Run finds the
-trail in OSM, starts at the trailhead nearest it and walks all of it. If AllTrails names an
-easy-to-find trailhead, set Start to it instead (place search, **Trailheads in view**, or a map click). A name that lists several
-trails ("A and B and C Loop") also needs AllTrails' length, since its route uses only part of each.
+trail in OSM, starts at the trailhead nearest it and walks all of it. If the hike you're
+matching names an easy-to-find trailhead, set Start to it instead (place search, **Trailheads in view**, or a map click). A name that lists several
+trails ("A and B and C Loop") also needs the hike's length, since its route uses only part of each.
 Repeat runs on the same trail reuse the map data already downloaded, so only the first waits on
 Overpass. Or find the park by name,
 press **Trailheads in view** and click one (trailheads, visitor centres and parking by a
-trail; or pick any spot on the map), and add the length, gain and named trails from AllTrails
-to check the route against them. Each run adds a line to the map with its
+trail; or pick any spot on the map), and, to match a hike as another app or a guide gives it,
+add its length, gain and named trails. Each run adds a line to the map with its
 deltas, warnings and metres per named trail, a GPX download and a Reverse button (flips the
 elevation profile under the map and the GPX), so you can compare option sets
-side by side with AllTrails' map in another tab. It listens on this computer only
+side by side with the hike's own map in another tab. It listens on this computer only
 (`--port N`, `--no-browser`).
+
+### When a run takes the wrong way
+
+gpxflow is an alpha: some routes still come out wrong. When one does, press **Report a miss** on
+that run. GitHub opens a new issue with the report already written: the run's options, the
+start it used, its length and gain against the figures you gave, the named trails it walked,
+its warnings, and a link that rebuilds the run. Add a link to the hike you were matching, if
+there is one, and a line on what's wrong (where it turns off, which trail it should take), then
+press **Submit** on GitHub. Nothing is sent before that, and you need a GitHub account to submit.
 
 ### Why a run can take a minute
 
