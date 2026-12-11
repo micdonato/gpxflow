@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+import http.client
+import json
+import socket
+from collections.abc import Iterator
+
+import httpx
+import pytest
+from conftest import FIXTURES
+
+from gpxflow import planner, server
+from gpxflow.config import Config
+from gpxflow.http import HttpClient
+
+MP = FIXTURES / "mission-peak"
+# Taken before conftest's offline guard replaces them; the tests reopen loopback only.
+_connect = socket.socket.connect
+_create_connection = socket.create_connection
+LOOP = {
+    "name": "Mission Peak Loop from Stanford Avenue Staging Area",
+    "start": [37.50434, -121.90866],
+    "route_type": "loop",
+    "length": 9817,
+    "gain": 654,
+    "max_ele": 767,
+}
+
+
+def _handle(request: httpx.Request) -> httpx.Response:
+    url = str(request.url)
+    if "interpreter" in url:
+        return httpx.Response(200, content=(MP / "overpass.json").read_bytes())
+    if "brouter" in url:
+        return httpx.Response(200, content=(MP / "brouter_loop.json").read_bytes())
+    return httpx.Response(500)
+
+
+@pytest.fixture
+def srv(monkeypatch: pytest.MonkeyPatch, config: Config) -> Iterator[server.GpxflowServer]:
+    def loopback_only(sock: socket.socket, address: object) -> None:
+        assert isinstance(address, tuple) and address[0] == server.HOST
+        _connect(sock, address)
+
+    def create_loopback(address: tuple[str, int], *args: object, **kwargs: object) -> socket.socket:
+        assert address[0] == server.HOST
+        return _create_connection(address, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(socket.socket, "connect", loopback_only)
+    monkeypatch.setattr(socket, "create_connection", create_loopback)
+    monkeypatch.setattr(
+        server,
+        "HttpClient",
+        lambda cfg: HttpClient(cfg, transport=httpx.MockTransport(_handle), sleep=lambda s: None),
+    )
+    s = server.start(config, port=0)
+    yield s
+    s.shutdown()
+    s.server_close()
+
+
+def _call(
+    s: server.GpxflowServer, method: str, path: str, body: object = None, **headers: str
+) -> tuple[int, bytes]:
+    conn = http.client.HTTPConnection(server.HOST, s.server_address[1], timeout=30)
+    data = json.dumps(body).encode() if body is not None else None
+    if data is not None:
+        headers.setdefault("Content-Type", "application/json")
+    conn.request(method, path, body=data, headers=headers)
+    r = conn.getresponse()
+    out = r.status, r.read()
+    conn.close()
+    return out
+
+
+def test_page_and_leaflet_are_served(srv: server.GpxflowServer) -> None:
+    status, body = _call(srv, "GET", "/")
+    assert status == 200 and b"/api/build" in body
+    assert _call(srv, "GET", "/leaflet.js")[0] == 200
+    assert _call(srv, "GET", "/nope")[0] == 404
+
+
+def test_build_returns_track_summary_and_gpx(srv: server.GpxflowServer) -> None:
+    body = {**LOOP, "segment_names": ["Peak Trail"]}
+    status, raw = _call(srv, "POST", "/api/build", body)
+    assert status == 200, raw
+    doc = json.loads(raw)
+    assert doc["summary"]["validation"]["ok"] and doc["summary"]["source"] == "brouter"
+    assert len(doc["track"]) > 100 and len(doc["track"][0]) == 3
+    assert doc["named"]["Peak Trail"] and doc["gpx"].startswith("<?xml")
+    assert doc["filename"].endswith(".gpx")
+
+
+def test_foreign_host_is_refused(srv: server.GpxflowServer) -> None:
+    assert _call(srv, "GET", "/", Host="evil.example:80")[0] == 403
+    assert _call(srv, "POST", "/api/build", LOOP, Host="evil.example:80")[0] == 403
+
+
+def test_build_needs_json(srv: server.GpxflowServer) -> None:
+    assert _call(srv, "POST", "/api/build", LOOP, **{"Content-Type": "text/plain"})[0] == 415
+
+
+def test_bad_request_says_what_is_wrong(srv: server.GpxflowServer) -> None:
+    status, raw = _call(srv, "POST", "/api/build", {**LOOP, "start": "here"})
+    assert status == 400 and "start" in json.loads(raw)["error"]
+    assert _call(srv, "GET", "/api/resolve?q=")[0] == 400
+
+
+def test_request_from_json() -> None:
+    req = server.request_from_json(
+        {**LOOP, "gain": "", "segment_names": [" A ", ""], "require_segments": True}
+    )
+    assert req.target_gain is None and req.segment_names == ["A"] and req.require_segments
+    with pytest.raises(server.BadRequest, match="name"):
+        server.request_from_json({**LOOP, "name": " "})
+    with pytest.raises(server.BadRequest, match="length"):
+        server.request_from_json({**LOOP, "length": None})
+    with pytest.raises(planner.PlanError):
+        server.request_from_json({**LOOP, "route_type": "point-to-point"})
+
+
+def test_busy_port_falls_back_to_a_free_one(srv: server.GpxflowServer, config: Config) -> None:
+    other = server.GpxflowServer(config, srv.server_address[1])
+    assert other.server_address[1] != srv.server_address[1]
+    other.server_close()

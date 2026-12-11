@@ -72,6 +72,10 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--debug", type=Path, metavar="DIR", help="write GeoJSON layers here")
     b.add_argument("--json", action="store_true")
     b.add_argument("--no-brouter", action="store_true", help="graph geometry, no elevation")
+
+    s = sub.add_parser("serve", help="open a local web page to run and compare builds")
+    s.add_argument("--port", type=int, default=8765, help="local port (busy: any free one)")
+    s.add_argument("--no-browser", action="store_true", help="don't open the browser")
     return parser
 
 
@@ -152,6 +156,11 @@ def cmd_build(args: argparse.Namespace, client: HttpClient) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "serve":
+        from gpxflow import server
+
+        server.serve(load_config(args.config), args.port, open_browser=not args.no_browser)
+        return 0
     try:
         with HttpClient(load_config(args.config)) as client:
             if args.command == "resolve":

@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gpxflow</title>
+<link rel="stylesheet" href="/leaflet.css">
+<style>
+  :root { --fg: #1d2327; --muted: #5f6b73; --line: #d5dadd; --bg: #f6f7f8; --ok: #1f7a3a; --miss: #b3261e; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); }
+  body { display: grid; grid-template-columns: 380px 1fr; }
+  aside { overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 14px 16px 40px; }
+  main { position: relative; height: 100%; }
+  #map { height: 100%; }
+  #panel { position: absolute; top: 10px; right: 10px; width: 330px; max-height: calc(100% - 40px); overflow-y: auto; z-index: 1000; background: rgba(246,247,248,.96); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px 6px; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+  #panel h2 { margin-top: 8px; }
+  #panel:not(.has-runs) .when-runs { display: none; }
+  h1 { font-size: 17px; margin: 0 0 12px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 20px 0 8px; }
+  label { display: block; margin: 9px 0 3px; font-weight: 600; font-size: 13px; }
+  label.check { font-weight: 400; display: flex; gap: 6px; align-items: flex-start; }
+  label.check small { color: var(--muted); display: block; }
+  input[type=text], input[type=number], select, textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: #fff; }
+  textarea { resize: vertical; min-height: 54px; }
+  .row { display: flex; gap: 8px; } .row > * { flex: 1; min-width: 0; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  button:hover { border-color: #9aa4ab; }
+  button.primary { background: #1d5fbf; border-color: #1d5fbf; color: #fff; font-weight: 600; width: 100%; padding: 9px; margin-top: 14px; }
+  button.primary:disabled { background: #8aa6cf; border-color: #8aa6cf; cursor: wait; }
+  button.small { padding: 2px 8px; font-size: 12px; }
+  button.armed { background: #fff3c4; border-color: #d9b100; }
+  #status { margin-top: 8px; min-height: 20px; color: var(--muted); }
+  #status.error { color: var(--miss); white-space: pre-wrap; }
+  #results { list-style: none; padding: 0; margin: 6px 0 0; border: 1px solid var(--line); border-radius: 6px; background: #fff; max-height: 180px; overflow-y: auto; }
+  #results:empty { display: none; }
+  #results li { padding: 6px 8px; cursor: pointer; border-bottom: 1px solid var(--line); }
+  #results li:last-child { border-bottom: 0; }
+  #results li:hover { background: #eef3fb; }
+  #results small { color: var(--muted); }
+  .run { background: #fff; border: 1px solid var(--line); border-left: 6px solid var(--c); border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; }
+  .run.hidden { opacity: .55; }
+  .run header { display: flex; align-items: center; gap: 8px; }
+  .run header strong { flex: 1; }
+  .run .opts { color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
+  .run .metric { font-variant-numeric: tabular-nums; }
+  .ok { color: var(--ok); font-weight: 600; } .miss { color: var(--miss); font-weight: 600; }
+  .run ul { margin: 4px 0; padding-left: 18px; }
+  .run details { margin-top: 4px; } .run details li { margin-bottom: 4px; }
+  .run .actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<aside>
+  <h1>gpxflow</h1>
+  <form id="form" autocomplete="off">
+    <label for="name">Trail name</label>
+    <input id="name" type="text" required placeholder="as on AllTrails">
+
+    <label for="q">Trailhead</label>
+    <div class="row">
+      <input id="q" type="text" placeholder="e.g. Muir Woods Visitor Center">
+      <button type="button" id="search" style="flex:0 0 auto">Search</button>
+    </div>
+    <input id="area" type="text" placeholder="park or area (optional, narrows the search)" style="margin-top:6px">
+    <ul id="results"></ul>
+    <div class="row" style="margin-top:6px">
+      <input id="start" type="text" placeholder="lat, lon" required>
+      <button type="button" id="pickStart" style="flex:0 0 auto">Pick on map</button>
+    </div>
+    <div class="hint" id="startName"></div>
+
+    <div class="row">
+      <div><label for="type">Route type</label>
+        <select id="type"><option value="loop">Loop</option><option value="out-and-back">Out &amp; back</option><option value="point-to-point">Point to point</option></select></div>
+      <div><label for="units">Units</label>
+        <select id="units"><option value="metric">km, m</option><option value="imperial">mi, ft</option></select></div>
+    </div>
+    <div id="endRow" hidden>
+      <label for="end">Finish</label>
+      <div class="row">
+        <input id="end" type="text" placeholder="lat, lon">
+        <button type="button" id="pickEnd" style="flex:0 0 auto">Pick on map</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <div><label for="length">Length <span class="u-len"></span></label><input id="length" type="number" step="any" min="0" required></div>
+      <div><label for="gain">Gain <span class="u-ele"></span></label><input id="gain" type="number" step="any" min="0"></div>
+      <div><label for="maxEle">Max elev. <span class="u-ele"></span></label><input id="maxEle" type="number" step="any"></div>
+    </div>
+    <div class="hint">Copy these from the trail's AllTrails page.</div>
+
+    <label for="segments">Named trails</label>
+    <textarea id="segments" placeholder="one per line, e.g.&#10;Bootjack Trail&#10;Ben Johnson Trail"></textarea>
+    <label for="anchors">Places to pass</label>
+    <textarea id="anchors" placeholder="one per line: a peak, a lake, a viewpoint"></textarea>
+
+    <label class="check"><input type="checkbox" id="require"> <span>Walk every named trail<small>Use when a run strays from the trails AllTrails names.</small></span></label>
+    <label class="check"><input type="checkbox" id="fit"> <span>Fit the length<small>With the above: pick the way home that best matches the length.</small></span></label>
+
+    <button class="primary" id="run" type="submit">Run</button>
+    <div id="status"></div>
+  </form>
+
+</aside>
+<main>
+  <div id="map"></div>
+  <section id="panel">
+    <h2>Runs</h2>
+    <label class="check when-runs"><input type="checkbox" id="showNamed" checked> <span>Highlight named trails</span></label>
+    <div id="runs"><p class="empty">Each run adds a line to the map, so you can compare option sets against AllTrails' map.</p></div>
+  </section>
+</main>
+
+<script src="/leaflet.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const COLORS = ["#1d5fbf", "#d9480f", "#2b8a3e", "#ae3ec9", "#e8590c", "#0c8599", "#c2255c", "#5c940d"];
+const FT = 0.3048, MI = 1609.344;
+const STORE = "gpxflow.form";
+const FIT = { paddingTopLeft: [30, 30], paddingBottomRight: [370, 30] };  // clear of the runs panel
+
+const map = L.map("map", { zoomControl: true }).setView([37.5, -122.2], 9);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+}).addTo(map);
+
+let startName = null, picking = null, startMarker = null, endMarker = null;
+const runs = [];
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) e.append(k instanceof Node ? k : String(k));
+  return e;
+}
+
+function parseLatLon(text) {
+  const m = String(text).trim().match(/^(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)$/);
+  return m ? [parseFloat(m[1]), parseFloat(m[2])] : null;
+}
+const imperial = () => $("units").value === "imperial";
+const toM = (v, kind) => v === "" ? null : parseFloat(v) * (imperial() ? (kind === "len" ? MI : FT) : (kind === "len" ? 1000 : 1));
+function fmtLen(m) { return imperial() ? `${(m / MI).toFixed(2)} mi` : `${(m / 1000).toFixed(2)} km`; }
+function fmtEle(m) { return imperial() ? `${Math.round(m / FT)} ft` : `${Math.round(m)} m`; }
+function fmtShort(m) { return imperial() ? `${Math.round(m / FT)} ft` : `${Math.round(m)} m`; }
+function lines(id) { return $(id).value.split("\n").map(s => s.trim()).filter(Boolean); }
+
+function updateUnits() {
+  document.querySelectorAll(".u-len").forEach(e => e.textContent = imperial() ? "(mi)" : "(km)");
+  document.querySelectorAll(".u-ele").forEach(e => e.textContent = imperial() ? "(ft)" : "(m)");
+  runs.forEach(renderRun);
+}
+
+function setPoint(which, latlng, name) {
+  const text = `${latlng[0].toFixed(6)}, ${latlng[1].toFixed(6)}`;
+  if (which === "start") {
+    $("start").value = text; startName = name || null;
+    $("startName").textContent = name ? `Start: ${name}` : "";
+    startMarker = placeMarker(startMarker, latlng, "#111", name || "Start");
+  } else {
+    $("end").value = text;
+    endMarker = placeMarker(endMarker, latlng, "#666", "Finish");
+  }
+  save();
+}
+function placeMarker(marker, latlng, color, title) {
+  if (marker) marker.remove();
+  return L.circleMarker(latlng, { radius: 7, color: "#fff", weight: 2, fillColor: color, fillOpacity: 1 }).bindTooltip(title).addTo(map);
+}
+
+function arm(which) {
+  picking = picking === which ? null : which;
+  $("pickStart").classList.toggle("armed", picking === "start");
+  $("pickEnd").classList.toggle("armed", picking === "end");
+  map.getContainer().style.cursor = picking ? "crosshair" : "";
+}
+map.on("click", e => { if (!picking) return; setPoint(picking, [e.latlng.lat, e.latlng.lng], null); arm(picking); });
+
+function setStatus(text, error = false) { $("status").textContent = text; $("status").className = error ? "error" : ""; }
+
+async function api(url, options) {
+  const r = await fetch(url, options);
+  let doc; try { doc = await r.json(); } catch { doc = { error: `HTTP ${r.status}` }; }
+  if (!r.ok) throw new Error(doc.error || `HTTP ${r.status}`);
+  return doc;
+}
+
+async function search() {
+  const q = $("q").value.trim(); if (!q) return;
+  const params = new URLSearchParams({ q });
+  if ($("area").value.trim()) params.set("area", $("area").value.trim());
+  const near = parseLatLon($("start").value) || (map.getZoom() >= 11 ? [map.getCenter().lat, map.getCenter().lng] : null);
+  if (near) params.set("near", near.join(","));
+  setStatus("Searching OpenStreetMap…");
+  $("results").replaceChildren();
+  try {
+    const found = await api(`/api/resolve?${params}`);
+    setStatus(found.length ? "Pick the trailhead:" : "Nothing found. Try the park name in the area box, or pick on the map.");
+    for (const c of found) {
+      const ele = c.ele != null ? ` · ${fmtEle(c.ele)}` : "";
+      $("results").append(el("li", { onclick: () => { setPoint("start", [c.lat, c.lon], c.name); map.setView([c.lat, c.lon], 14); $("results").replaceChildren(); setStatus(""); } },
+        c.name, el("br"), el("small", {}, `${c.kind}${ele} · ${c.lat.toFixed(5)}, ${c.lon.toFixed(5)}`)));
+    }
+  } catch (err) { setStatus(err.message, true); }
+}
+
+function formOptions() {
+  const start = parseLatLon($("start").value);
+  if (!start) throw new Error("Set the start: search for the trailhead, type lat, lon, or pick it on the map.");
+  const type = $("type").value;
+  const end = type === "point-to-point" ? parseLatLon($("end").value) : null;
+  if (type === "point-to-point" && !end) throw new Error("A point-to-point route needs a finish.");
+  const length = toM($("length").value, "len");
+  if (!length) throw new Error("Enter the length from AllTrails.");
+  return {
+    name: $("name").value.trim(), start, start_name: startName, route_type: type, end,
+    length, gain: toM($("gain").value, "ele"), max_ele: toM($("maxEle").value, "ele"),
+    segment_names: lines("segments"), anchor_names: lines("anchors"),
+    require_segments: $("require").checked, fit_length: $("fit").checked,
+  };
+}
+
+async function runBuild(ev) {
+  ev.preventDefault();
+  let opts;
+  try { opts = formOptions(); } catch (err) { return setStatus(err.message, true); }
+  save();
+  $("run").disabled = true;
+  const t0 = Date.now();
+  const tick = setInterval(() => setStatus(`Running… ${Math.round((Date.now() - t0) / 1000)} s (map data and routing come from public servers)`), 1000);
+  setStatus("Running…");
+  try {
+    const result = await api("/api/build", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(opts) });
+    addRun(opts, result);
+    setStatus(`Done in ${Math.round((Date.now() - t0) / 1000)} s.`);
+  } catch (err) {
+    setStatus(err.message, true);
+  } finally { clearInterval(tick); $("run").disabled = false; }
+}
+
+function addRun(opts, result) {
+  const n = runs.length + 1, color = COLORS[(n - 1) % COLORS.length];
+  const pts = result.track.map(p => [p[0], p[1]]);
+  const route = L.polyline(pts, { color, weight: 5, opacity: .85 });
+  const named = L.layerGroup(Object.entries(result.named).map(([name, segs]) =>
+    L.polyline(segs, { color: "#f0a500", weight: 10, opacity: .35 }).bindTooltip(name, { sticky: true })));
+  const group = L.layerGroup([route]).addTo(map);
+  if ($("showNamed").checked) group.addLayer(named);
+  route.bindTooltip(`Run ${n}`, { sticky: true });
+  const run = { n, color, opts, result, group, route, named, visible: true, node: el("div", { class: "run" }) };
+  run.node.style.setProperty("--c", color);
+  runs.push(run);
+  if (runs.length === 1) { $("runs").replaceChildren(); $("panel").classList.add("has-runs"); }
+  $("runs").prepend(run.node);
+  renderRun(run);
+  map.fitBounds(route.getBounds(), FIT);
+}
+
+function metricLine(label, m, fmt) {
+  if (!m || m.actual == null) return el("div", { class: "metric" }, `${label}: n/a`);
+  if (m.target == null) return el("div", { class: "metric" }, `${label}: ${fmt(m.actual)} (no target)`);
+  const pct = (m.relative * 100).toFixed(1);
+  return el("div", { class: "metric" }, `${label}: ${fmt(m.actual)} vs ${fmt(m.target)} (${m.relative >= 0 ? "+" : ""}${pct} %) `,
+    el("span", { class: m.ok ? "ok" : "miss" }, m.ok ? "ok" : "miss"));
+}
+
+function renderRun(run) {
+  const s = run.result.summary, o = run.opts, v = s.validation;
+  const flags = [o.route_type, o.require_segments && "every named trail", o.fit_length && "fit length"].filter(Boolean).join(" · ");
+  const kids = [
+    el("header", {},
+      el("input", { type: "checkbox", ...(run.visible ? { checked: "" } : {}), title: "show on map", onchange: e => toggle(run, e.target.checked) }),
+      el("strong", {}, `Run ${run.n}`),
+      el("span", { class: s.strayed ? "miss" : "" }, s.strayed ? "strays" : "")),
+    el("div", { class: "opts" }, `${o.name} · ${flags}`),
+    metricLine("Length", v.length, fmtLen),
+    metricLine("Gain", v.gain, fmtEle),
+  ];
+  if (s.segments.length) {
+    kids.push(el("ul", {}, ...s.segments.map(c => el("li", {},
+      `${c.name}: `, c.used ? fmtShort(c.used_m) : el("span", { class: "miss" }, c.found ? (c.touched ? "touched, not walked" : "not walked") : "not in OSM")))));
+  }
+  if (s.warnings.length) {
+    kids.push(el("details", {}, el("summary", {}, `${s.warnings.length} warning${s.warnings.length > 1 ? "s" : ""}`),
+      el("ul", {}, ...s.warnings.map(w => el("li", {}, w)))));
+  }
+  kids.push(el("div", { class: "actions" },
+    el("button", { type: "button", class: "small", onclick: () => download(run) }, "Download GPX"),
+    el("button", { type: "button", class: "small", onclick: () => map.fitBounds(run.route.getBounds(), FIT) }, "Zoom to"),
+    el("button", { type: "button", class: "small", onclick: () => loadOptions(run.opts) }, "Reuse options"),
+    el("button", { type: "button", class: "small", onclick: () => removeRun(run) }, "Remove")));
+  run.node.classList.toggle("hidden", !run.visible);
+  run.node.replaceChildren(...kids);
+}
+
+function toggle(run, on) {
+  run.visible = on;
+  if (on) run.group.addTo(map); else run.group.remove();
+  run.node.classList.toggle("hidden", !on);
+}
+function removeRun(run) {
+  run.group.remove(); run.node.remove();
+  runs.splice(runs.indexOf(run), 1);
+  if (!runs.length) $("panel").classList.remove("has-runs");
+}
+function download(run) {
+  const url = URL.createObjectURL(new Blob([run.result.gpx], { type: "application/gpx+xml" }));
+  const suffix = runs.length > 1 ? `-run${run.n}` : "";
+  el("a", { href: url, download: run.result.filename.replace(/\.gpx$/, `${suffix}.gpx`) }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+function loadOptions(o) {
+  $("name").value = o.name;
+  setPoint("start", o.start, o.start_name);
+  $("type").value = o.route_type; $("endRow").hidden = o.route_type !== "point-to-point";
+  if (o.end) setPoint("end", o.end);
+  const back = (v, kind) => v == null ? "" : +(v / (imperial() ? (kind === "len" ? MI : FT) : (kind === "len" ? 1000 : 1))).toFixed(kind === "len" ? 2 : 0);
+  $("length").value = back(o.length, "len"); $("gain").value = back(o.gain, "ele"); $("maxEle").value = back(o.max_ele, "ele");
+  $("segments").value = o.segment_names.join("\n"); $("anchors").value = o.anchor_names.join("\n");
+  $("require").checked = o.require_segments; $("fit").checked = o.fit_length;
+  save();
+}
+
+const FIELDS = ["name", "q", "area", "start", "type", "units", "end", "length", "gain", "maxEle", "segments", "anchors"];
+function save() {
+  const doc = { startName };
+  for (const f of FIELDS) doc[f] = $(f).value;
+  doc.require = $("require").checked; doc.fit = $("fit").checked;
+  localStorage.setItem(STORE, JSON.stringify(doc));
+}
+function restore() {
+  let doc; try { doc = JSON.parse(localStorage.getItem(STORE) || "null"); } catch { doc = null; }
+  if (!doc) return updateUnits();
+  for (const f of FIELDS) if (doc[f] != null) $(f).value = doc[f];
+  $("require").checked = !!doc.require; $("fit").checked = !!doc.fit;
+  $("endRow").hidden = $("type").value !== "point-to-point";
+  units = $("units").value;
+  updateUnits();
+  const s = parseLatLon($("start").value);
+  if (s) { setPoint("start", s, doc.startName); map.setView(s, 13); }
+  const e = parseLatLon($("end").value);
+  if (e && !$("endRow").hidden) setPoint("end", e);
+}
+
+$("form").addEventListener("submit", runBuild);
+$("form").addEventListener("change", save);
+$("search").addEventListener("click", search);
+$("q").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); search(); } });
+$("pickStart").addEventListener("click", () => arm("start"));
+$("pickEnd").addEventListener("click", () => arm("end"));
+$("start").addEventListener("change", () => { const p = parseLatLon($("start").value); if (p) setPoint("start", p, null); });
+$("type").addEventListener("change", () => { $("endRow").hidden = $("type").value !== "point-to-point"; });
+let units = $("units").value;
+$("units").addEventListener("change", () => {
+  // Keep the targets already typed: convert them to the new units.
+  const f = units === "imperial" ? [MI / 1000, FT] : [1000 / MI, 1 / FT];
+  for (const [id, k, dp] of [["length", 0, 2], ["gain", 1, 0], ["maxEle", 1, 0]])
+    if ($(id).value !== "") $(id).value = +(parseFloat($(id).value) * f[k]).toFixed(dp);
+  units = $("units").value; updateUnits(); save();
+});
+$("showNamed").addEventListener("change", e => runs.forEach(r => e.target.checked ? r.group.addLayer(r.named) : r.group.removeLayer(r.named)));
+restore();
+</script>
+</body>
+</html>

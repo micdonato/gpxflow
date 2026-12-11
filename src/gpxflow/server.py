@@ -1,0 +1,230 @@
+"""`gpxflow serve`: a local web page to run `build` with different options and compare them.
+
+Stdlib only. Binds 127.0.0.1; the page and its API are for the person at this computer.
+`start()` runs the server in a thread and returns its URL, so a desktop wrapper can open it
+in its own window; `serve()` is the CLI's blocking version that opens the default browser.
+"""
+
+from __future__ import annotations
+
+import errno
+import json
+import threading
+import traceback
+import webbrowser
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+from gpxflow import gpx, graph, planner
+from gpxflow.config import Config
+from gpxflow.http import HttpClient, ServiceError
+from gpxflow.resolve import resolve
+
+DEFAULT_PORT = 8765
+HOST = "127.0.0.1"
+STATIC = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/leaflet.js": ("leaflet.js", "text/javascript; charset=utf-8"),
+    "/leaflet.css": ("leaflet.css", "text/css; charset=utf-8"),
+}
+MAX_BODY = 64 * 1024
+
+
+class BadRequest(ValueError):
+    pass
+
+
+def _latlon(value: Any, field: str) -> tuple[float, float]:
+    try:
+        lat, lon = (float(x) for x in value)
+    except (TypeError, ValueError):
+        raise BadRequest(f"{field}: expected [lat, lon]") from None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise BadRequest(f"{field}: out of range")
+    return lat, lon
+
+
+def _number(body: dict[str, Any], field: str, required: bool = False) -> float | None:
+    value = body.get(field)
+    if value in (None, ""):
+        if required:
+            raise BadRequest(f"{field} is required")
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        raise BadRequest(f"{field}: not a number") from None
+
+
+def _names(body: dict[str, Any], field: str) -> list[str]:
+    value = body.get(field) or []
+    if not isinstance(value, list):
+        raise BadRequest(f"{field}: expected a list")
+    return [str(v).strip() for v in value if str(v).strip()]
+
+
+def request_from_json(body: dict[str, Any]) -> planner.Request:
+    name = str(body.get("name") or "").strip()
+    if not name:
+        raise BadRequest("name is required")
+    route_type = body.get("route_type")
+    if route_type not in planner.ROUTE_TYPES:
+        raise BadRequest(f"route_type: one of {', '.join(planner.ROUTE_TYPES)}")
+    length = _number(body, "length", required=True)
+    assert length is not None
+    return planner.Request(
+        name=name,
+        start=_latlon(body.get("start"), "start"),
+        route_type=route_type,
+        target_length=length,
+        target_gain=_number(body, "gain"),
+        start_name=str(body.get("start_name") or "").strip() or None,
+        end=_latlon(body["end"], "end") if body.get("end") else None,
+        anchor_names=_names(body, "anchor_names"),
+        segment_names=_names(body, "segment_names"),
+        require_segments=bool(body.get("require_segments")),
+        fit_length=bool(body.get("fit_length")),
+        max_ele=_number(body, "max_ele"),
+    )
+
+
+def run_build(client: HttpClient, req: planner.Request) -> dict[str, Any]:
+    """Plan one route and return everything the page draws for it."""
+    p = planner.plan(client, req)
+    xml = gpx.build(req.name, p.track, planner.waypoints(p), planner.description(p))
+    pos = p.graph.nodes
+    named = {
+        name: [[pos[u]["pos"], pos[v]["pos"]] for u, v in graph.segment_edges(p.graph, name)]
+        for name in req.segment_names
+    }
+    return {
+        "summary": planner.summary(p),
+        "track": [[lat, lon, ele] for (lat, lon), ele in zip(p.track.points, p.track.elevations,
+                                                             strict=True)],
+        "named": named,
+        "gpx": xml,
+        "filename": f"{gpx.slugify(req.name)}.gpx",
+    }  # fmt: skip
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: GpxflowServer
+    server_version = "gpxflow"
+
+    def log_message(self, format: str, *args: Any) -> None:
+        if self.server.verbose:
+            super().log_message(format, *args)
+
+    def _send(self, status: int, body: bytes, content_type: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, status: int, doc: Any) -> None:
+        self._send(status, json.dumps(doc).encode(), "application/json")
+
+    def _local_host(self) -> bool:
+        """Refuse requests whose Host is not this server (DNS rebinding from a web page)."""
+        port = self.server.server_address[1]
+        return self.headers.get("Host", "") in {f"{HOST}:{port}", f"localhost:{port}"}
+
+    def do_GET(self) -> None:
+        if not self._local_host():
+            return self._json(HTTPStatus.FORBIDDEN, {"error": "bad host"})
+        url = urlsplit(self.path)
+        if url.path in STATIC:
+            file, content_type = STATIC[url.path]
+            body = resources.files("gpxflow").joinpath("web", file).read_bytes()
+            return self._send(HTTPStatus.OK, body, content_type)
+        if url.path == "/api/resolve":
+            return self._resolve(parse_qs(url.query))
+        self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+
+    def do_POST(self) -> None:
+        if not self._local_host():
+            return self._json(HTTPStatus.FORBIDDEN, {"error": "bad host"})
+        if urlsplit(self.path).path != "/api/build":
+            return self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+        # A JSON content type can't be sent cross-site without a CORS preflight we never answer.
+        if not self.headers.get("Content-Type", "").startswith("application/json"):
+            return self._json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"error": "send JSON"})
+        size = int(self.headers.get("Content-Length") or 0)
+        if size > MAX_BODY:
+            return self._json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "too large"})
+        try:
+            body = json.loads(self.rfile.read(size) or b"{}")
+            if not isinstance(body, dict):
+                raise BadRequest("expected a JSON object")
+            req = request_from_json(body)
+        except (ValueError, planner.PlanError) as exc:
+            return self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        self._guarded(lambda client: run_build(client, req))
+
+    def _resolve(self, query: dict[str, list[str]]) -> None:
+        q = (query.get("q") or [""])[0].strip()
+        if not q:
+            return self._json(HTTPStatus.BAD_REQUEST, {"error": "q is required"})
+        area = (query.get("area") or [""])[0].strip() or None
+        try:
+            near = _latlon(query["near"][0].split(","), "near") if query.get("near") else None
+        except BadRequest as exc:
+            return self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        self._guarded(
+            lambda client: [c.as_dict() for c in resolve(client, q, area=area, near=near)]
+        )
+
+    def _guarded(self, work: Any) -> None:
+        try:
+            with HttpClient(self.server.config) as client:
+                result = work(client)
+        except (planner.PlanError, ServiceError) as exc:
+            return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": str(exc)})
+        except Exception as exc:  # the page shows it; the server keeps running
+            traceback.print_exc()
+            return self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"internal: {exc}"})
+        self._json(HTTPStatus.OK, result)
+
+
+class GpxflowServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, config: Config, port: int, verbose: bool = False) -> None:
+        self.config = config
+        self.verbose = verbose
+        try:
+            super().__init__((HOST, port), Handler)
+        except OSError as exc:
+            if exc.errno != errno.EADDRINUSE or port == 0:
+                raise
+            super().__init__((HOST, 0), Handler)  # taken: any free port
+
+    @property
+    def url(self) -> str:
+        return f"http://{HOST}:{self.server_address[1]}/"
+
+
+def start(config: Config, port: int = DEFAULT_PORT) -> GpxflowServer:
+    """Serve in a background thread; the caller stops it with `.shutdown()`."""
+    server = GpxflowServer(config, port)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def serve(config: Config, port: int = DEFAULT_PORT, open_browser: bool = True) -> None:
+    server = GpxflowServer(config, port, verbose=True)
+    print(f"gpxflow: open {server.url}  (Ctrl-C to stop)", flush=True)
+    if open_browser:
+        webbrowser.open(server.url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
