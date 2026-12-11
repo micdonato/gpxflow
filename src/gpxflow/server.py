@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 from gpxflow import gpx, graph, guess, planner
 from gpxflow.config import Config
 from gpxflow.http import HttpClient, ServiceError
+from gpxflow.overpass import OsmData
 from gpxflow.photon import search as places
 from gpxflow.resolve import trailheads, view_too_big
 
@@ -108,7 +109,7 @@ def needs_guess(body: dict[str, Any]) -> bool:
 
 def build(client: HttpClient, body: dict[str, Any]) -> dict[str, Any]:
     """Fill in what the page left out from the trail name and map view, then build."""
-    filled = None
+    filled = data = None
     if needs_guess(body):
         name = str(body.get("name") or "").strip()
         if not name:
@@ -117,7 +118,7 @@ def build(client: HttpClient, body: dict[str, Any]) -> dict[str, Any]:
             raise BadRequest(f"route_type: one of auto, {', '.join(planner.ROUTE_TYPES)}")
         if not body.get("view"):
             raise BadRequest("Move the map to the park, or set the start.")
-        filled = guess.fill(
+        filled, data = guess.fill(
             client,
             name,
             _bbox(body["view"], "view"),
@@ -137,15 +138,17 @@ def build(client: HttpClient, body: dict[str, Any]) -> dict[str, Any]:
             body["segment_names"] = [*filled.segment_names, *extra]
             body["require_segments"] = True
             body["fit_length"] = body.get("fit_length") or filled.fit_length
-    result = run_build(client, request_from_json(body))
+    result = run_build(client, request_from_json(body), data)
     if filled:
         result["filled"] = asdict(filled)
     return result
 
 
-def run_build(client: HttpClient, req: planner.Request) -> dict[str, Any]:
+def run_build(
+    client: HttpClient, req: planner.Request, data: OsmData | None = None
+) -> dict[str, Any]:
     """Plan one route and return everything the page draws for it."""
-    p = planner.plan(client, req)
+    p = planner.plan(client, req, data)
     back = planner.reverse(p)
     xml = gpx.build(req.name, p.track, planner.waypoints(p), planner.description(p))
     xml_back = gpx.build(req.name, back.track, planner.waypoints(back), planner.description(back))

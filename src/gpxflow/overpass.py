@@ -18,6 +18,8 @@ TOWN_ROAD_HIGHWAYS = ("residential", "living_street")
 ROAD_HIGHWAYS = PARK_ROAD_HIGHWAYS + TOWN_ROAD_HIGHWAYS
 ROAD_RADIUS_M = 1500
 PARKING_NEAR_TRAIL_M = 100
+# Unnamed lots too: a hike can start at one (Muir Woods' main lots have no name in OSM).
+PUBLIC_PARKING = '[amenity="parking"][access!~"^(private|no|customers)$"]'
 URBAN_FOOTWAYS = "^(sidewalk|crossing|traffic_island|access_aisle)$"
 POI_FILTERS = (
     '[natural~"^(peak|volcano|saddle|spring)$"]',
@@ -105,7 +107,7 @@ def network_query(center: LatLon, radius_m: float, road_radius_m: float = ROAD_R
     near = f"(around:{int(min(road_radius_m, radius_m))},{lat:.6f},{lon:.6f})"
     park_roads = "^(" + "|".join(PARK_ROAD_HIGHWAYS) + ")$"
     town_roads = "^(" + "|".join(TOWN_ROAD_HIGHWAYS) + ")$"
-    pois = "\n".join(f"  nwr{around}{f};" for f in POI_FILTERS)
+    pois = "\n".join(f"  nwr{around}{f};" for f in (*POI_FILTERS, PUBLIC_PARKING))
     return f"""[out:json][timeout:120];
 (
   way{around}[highway~"{_highway_regex(False)}"][footway!~"{URBAN_FOOTWAYS}"];
@@ -150,7 +152,7 @@ def trailheads_query(bbox: tuple[float, float, float, float]) -> str:
   way{box}[highway~"^(path|bridleway)$"];
   way{box}[highway~"^(footway|track)$"][name];
 )->.trails;
-nwr{box}[amenity="parking"][access!~"^(private|no|customers)$"](around.trails:{PARKING_NEAR_TRAIL_M})->.lots;
+nwr{box}{PUBLIC_PARKING}(around.trails:{PARKING_NEAR_TRAIL_M})->.lots;
 (.heads; .lots;);
 out center tags;
 """

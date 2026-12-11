@@ -3,6 +3,10 @@
 Name + view is enough: the trail is found by name in the view, the start is the trailhead or
 trail parking nearest it, a closed trail is walked as a loop and an open one out and back, and
 the length is the trail's own as mapped in OSM.
+
+Overpass is the slow, often overloaded service, so it is asked once: Nominatim (fast) says
+where the trail is, and one network download around it gives the whole trail, the places to
+start and the paths the planner routes on.
 """
 
 from __future__ import annotations
@@ -12,16 +16,17 @@ from dataclasses import dataclass, field
 
 import networkx as nx
 
-from gpxflow import overpass
+from gpxflow import nominatim, overpass
 from gpxflow.geo import LatLon, haversine, path_length, point_line_distance
 from gpxflow.http import HttpClient
-from gpxflow.match import MATCH_THRESHOLD, parse_trail_name, similarity
-from gpxflow.planner import PlanError
-from gpxflow.resolve import trailheads
+from gpxflow.match import MATCH_THRESHOLD, parse_trail_name, significant, similarity
+from gpxflow.planner import MIN_NETWORK_RADIUS_M, NETWORK_RADIUS_FACTOR, PlanError
+from gpxflow.resolve import _start_kind
 
 TIE = 5.0  # names scoring within this of the best are the same trail split in OSM
 TRAILHEAD_REACH_M = 1000  # beyond this the start goes on the trail itself
 APPROACH_DETOUR = 1.3  # walked approach over straight-line distance
+SAME_PLACE_M = 3000  # Nominatim hits this close together are one trail
 
 
 @dataclass
@@ -85,14 +90,56 @@ def match_trail(name: str, ways: list[overpass.Way]) -> Trail | None:
     )
 
 
-def find_trail(client: HttpClient, name: str, view: tuple[float, float, float, float]) -> Trail:
-    data = overpass.parse(overpass.fetch(client, named_trails_query(view)))
-    trail = match_trail(name, list(data.ways.values()))
-    if trail is None:
-        raise PlanError(
-            f"No trail called {name!r} in the map view. Move the map to it, or check the name."
-        )
-    return trail
+def _no_trail(name: str) -> PlanError:
+    return PlanError(
+        f"No trail called {name!r} in the map view. Move the map to it, or check the name."
+    )
+
+
+def locate(
+    client: HttpClient, name: str, view: tuple[float, float, float, float]
+) -> tuple[LatLon, float]:
+    """Where the trail is: a centre and a radius that holds it. Nominatim first: it is fast,
+    but returns only some of a trail's pieces, so it places the trail and no more."""
+    hits: list[nominatim.Place] = []
+    for q in dict.fromkeys([name, significant(name)]):
+        if q:
+            hits = [
+                p for p in nominatim.search(client, q, limit=20, within=view)
+                if p.category == "highway"
+                and similarity(name, p.name.split(",")[0]) >= MATCH_THRESHOLD
+            ]  # fmt: skip
+        if hits:
+            break
+    if not hits:  # Overpass's name search sees every piece, but is slow
+        data = overpass.parse(overpass.fetch(client, named_trails_query(view)))
+        trail = match_trail(name, list(data.ways.values()))
+        if trail is None:
+            raise _no_trail(name)
+        points = [q for line in trail.lines for q in line]
+    else:
+        s, w, n, e = view
+        middle = ((s + n) / 2, (w + e) / 2)
+        groups = [
+            [q for q in hits if haversine((p.lat, p.lon), (q.lat, q.lon)) < SAME_PLACE_M]
+            for p in hits
+        ]
+        best = max(groups, key=lambda g: (len(g), -haversine(middle, (g[0].lat, g[0].lon))))
+        points = [c for p in best for c in ((p.bbox[0], p.bbox[1]), (p.bbox[2], p.bbox[3]))]
+    lats, lons = [p[0] for p in points], [p[1] for p in points]
+    centre = ((min(lats) + max(lats)) / 2, (min(lons) + max(lons)) / 2)
+    return centre, max(haversine(centre, p) for p in points)
+
+
+def start_points(data: overpass.OsmData) -> list[overpass.Poi]:
+    """Trailheads, visitor centres, ranger stations and public parking."""
+    return [
+        p
+        for p in data.pois
+        if p.tags.get("highway") == "trailhead"
+        or p.tags.get("amenity") in ("parking", "ranger_station")
+        or p.tags.get("information") in ("office", "visitor_centre")
+    ]
 
 
 def fill(
@@ -102,15 +149,23 @@ def fill(
     start: LatLon | None,
     route_type: str,
     length: float | None,
-) -> Filled:
-    """Infer start, route type and length, whichever are missing."""
-    trail = find_trail(client, name, view)
+) -> tuple[Filled, overpass.OsmData]:
+    """Infer start, route type and length, whichever are missing; also return the network
+    downloaded to do it, for the planner to route on."""
+    centre, reach = locate(client, name, view)
+    radius = reach + TRAILHEAD_REACH_M + MIN_NETWORK_RADIUS_M
+    if length:
+        radius = max(radius, NETWORK_RADIUS_FACTOR * length)
+    data = overpass.parse(overpass.fetch(client, overpass.network_query(centre, radius)))
+    trail = match_trail(name, list(data.ways.values()))
+    if trail is None:
+        raise _no_trail(name)
     out = Filled(trail_m=trail.length)
     out.notes.append(f"Trail: {' + '.join(trail.names)} in OSM.")
     if start is None:
-        heads = sorted(trailheads(client, view), key=lambda c: trail.distance((c.lat, c.lon)))
-        if heads and trail.distance((heads[0].lat, heads[0].lon)) <= TRAILHEAD_REACH_M:
-            out.start, out.start_name = (heads[0].lat, heads[0].lon), heads[0].name
+        heads = sorted(start_points(data), key=lambda p: trail.distance(p.latlon))
+        if heads and trail.distance(heads[0].latlon) <= TRAILHEAD_REACH_M:
+            out.start, out.start_name = heads[0].latlon, heads[0].name or _start_kind(heads[0])
         else:
             s, w, n, e = view
             out.start = trail.nearest_point(((s + n) / 2, (w + e) / 2))
@@ -132,4 +187,4 @@ def fill(
         # Walk the whole trail: a closed one all the way round, not in and back out.
         out.fit_length = route_type != "out-and-back"
         out.notes.append("No AllTrails length: it walks the whole trail as OSM maps it.")
-    return out
+    return out, data

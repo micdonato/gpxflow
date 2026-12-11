@@ -15,9 +15,13 @@ BB = FIXTURES / "big-basin"
 VIEW = (37.160, -122.240, 37.185, -122.200)
 
 
-def _client(config: Config) -> HttpClient:
+def _client(config: Config, nominatim_finds: bool = True) -> HttpClient:
     def handle(request: httpx.Request) -> httpx.Response:
-        fixture = "trailheads.json" if b"lots" in request.content else "named_trails.json"
+        if "nominatim" in str(request.url):
+            return httpx.Response(
+                200, content=(BB / "nominatim.json").read_bytes() if nominatim_finds else b"[]"
+            )
+        fixture = "network.json" if b"around" in request.content else "named_trails.json"
         return httpx.Response(200, content=(BB / fixture).read_bytes())
 
     return HttpClient(config, transport=httpx.MockTransport(handle), sleep=lambda s: None)
@@ -33,9 +37,12 @@ def test_a_name_split_in_osm_is_one_trail() -> None:
     assert guess.match_trail("Skyline to the Sea Trail", ways) is None
 
 
-def test_name_and_view_fill_start_type_and_length(config: Config) -> None:
-    with _client(config) as client:
-        f = guess.fill(client, "Redwood Trail", VIEW, None, "auto", None)
+@pytest.mark.parametrize("nominatim_finds", [True, False])
+def test_name_and_view_fill_start_type_and_length(config: Config, nominatim_finds: bool) -> None:
+    # Nominatim places the trail; when it can't, Overpass's slower name search does.
+    with _client(config, nominatim_finds) as client:
+        f, data = guess.fill(client, "Redwood Trail", VIEW, None, "auto", None)
+    assert data.ways  # handed on to the planner: no second download
     assert f.start_name == "Day Use Parking" and f.route_type == "loop"
     assert f.segment_names == ["Redwood Loop Trail", "Redwood Trail"] and f.fit_length
     assert f.trail_m <= f.length < f.trail_m + 100  # the parking is a short walk away
@@ -43,11 +50,11 @@ def test_name_and_view_fill_start_type_and_length(config: Config) -> None:
 
 def test_given_values_are_kept(config: Config) -> None:
     with _client(config) as client:
-        f = guess.fill(client, "Redwood Trail", VIEW, (37.17, -122.22), "out-and-back", 2000)
+        f, _ = guess.fill(client, "Redwood Trail", VIEW, (37.17, -122.22), "out-and-back", 2000)
     assert f.start is None and f.route_type is None and f.length is None
     assert not f.segment_names
 
 
 def test_unknown_trail_says_move_the_map(config: Config) -> None:
-    with _client(config) as client, pytest.raises(PlanError, match="Move the map"):
+    with _client(config, False) as client, pytest.raises(PlanError, match="Move the map"):
         guess.fill(client, "Half Dome Trail", VIEW, None, "auto", None)

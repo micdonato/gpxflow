@@ -40,9 +40,16 @@ def parse(payload: list[dict[str, Any]]) -> list[Place]:
     return places
 
 
-def search(client: HttpClient, query: str, limit: int = 5) -> list[Place]:
-    raw = client.get(
-        f"{client.config.nominatim_url}/search",
-        params={"q": query, "format": "jsonv2", "limit": str(limit)},
-    )
+def search(
+    client: HttpClient,
+    query: str,
+    limit: int = 5,
+    within: tuple[float, float, float, float] | None = None,
+) -> list[Place]:
+    """`within` (south, west, north, east) keeps results inside that box."""
+    params = {"q": query, "format": "jsonv2", "limit": str(limit)}
+    if within:
+        s, w, n, e = within
+        params |= {"viewbox": f"{w},{n},{e},{s}", "bounded": "1"}
+    raw = client.get(f"{client.config.nominatim_url}/search", params=params)
     return parse(json.loads(raw))
