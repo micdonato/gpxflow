@@ -172,7 +172,7 @@ def network_area(req: Request) -> tuple[LatLon, float]:
 
 def fetch_network(client: HttpClient, req: Request) -> OsmData:
     center, radius = network_area(req)
-    return overpass.parse(overpass.fetch(client, overpass.network_query(center, radius)))
+    return overpass.network(client, center, radius)
 
 
 def _snap(g: nx.Graph, point: LatLon, what: str) -> int:

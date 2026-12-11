@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from gpxflow import overpass
 from gpxflow.config import Config
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -20,6 +21,7 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(socket.socket, "connect", guard)
     monkeypatch.setattr(socket, "create_connection", guard)
+    overpass.forget_networks()  # each test brings its own fixtures
 
 
 @pytest.fixture

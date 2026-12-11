@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 from gpxflow import gpx, graph, guess, planner
 from gpxflow.config import Config
 from gpxflow.http import HttpClient, ServiceError
+from gpxflow.match import parse_trail_name
 from gpxflow.overpass import OsmData
 from gpxflow.photon import search as places
 from gpxflow.resolve import trailheads, view_too_big
@@ -139,6 +140,11 @@ def build(client: HttpClient, body: dict[str, Any]) -> dict[str, Any]:
             raise BadRequest(f"route_type: one of auto, {', '.join(planner.ROUTE_TYPES)}")
         if not body.get("view"):
             raise BadRequest("Move the map to the park, or set the start.")
+        if _number(body, "length") is None and len(parse_trail_name(name).parts) > 1:
+            raise BadRequest(
+                "This name lists several trails, and AllTrails' route uses only part of each: "
+                "copy its length from the AllTrails page into Length."
+            )
         filled, data = guess.fill(
             client,
             name,

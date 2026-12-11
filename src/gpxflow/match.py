@@ -56,6 +56,7 @@ class NameHints:
     parts: list[str] = field(default_factory=list)  # destinations / named segments
     trailhead: str | None = None
     vias: list[str] = field(default_factory=list)
+    route_type: str | None = None  # 'loop' or 'out-and-back' when the name says so
 
     @property
     def all_names(self) -> list[str]:
@@ -80,6 +81,12 @@ def parse_trail_name(name: str) -> NameHints:
     if m:
         hints.vias = [v.strip() for v in re.split(r",|\s+and\s+", m.group(1)) if v.strip()]
         rest = rest[: m.start()]
+    said = _ROUTE_WORDS.search(rest)
+    if said:
+        word = said.group(1).lower()
+        hints.route_type = {"loop": "loop", "circuit": "loop"}.get(
+            word, "out-and-back" if word.startswith("out") else None
+        )
     rest = _ROUTE_WORDS.sub("", rest).strip(" ,-")
     hints.parts = [p.strip() for p in re.split(r",|\s+and\s+|\s+to\s+", rest) if p.strip()]
     return hints

@@ -173,3 +173,10 @@ def test_warnings_name_the_pages_controls_not_cli_flags() -> None:
                               "--require-segments")  # fmt: skip
     assert "--" not in forced and '"Walk every named trail"' in forced
     assert "--" not in server.page_text("--fit-length needs --require-segments and a loop")
+
+
+def test_a_name_listing_several_trails_needs_the_alltrails_length() -> None:
+    body = {"name": "Dool Trail and Johansen Road and Gazos Creek Road Loop",
+            "route_type": "auto", "view": [37.16, -122.24, 37.185, -122.2]}  # fmt: skip
+    with pytest.raises(server.BadRequest, match="length"):
+        server.build(None, body)  # type: ignore[arg-type]  # refused before any call

@@ -476,9 +476,9 @@ function renderRun(run) {
   ];
   if (f) kids.push(el("div", { class: "opts" }, ...f.notes.flatMap(t => [t, el("br")])));
   if (v.length && v.length.target != null && !v.length.ok)
-    kids.push(el("div", { class: "tip" }, f?.start_name
-      ? `Started at ${f.start_name}, picked for you. AllTrails may start elsewhere: press Trailheads in view and click the one its map starts at.`
-      : "Length misses. AllTrails may start elsewhere: press Trailheads in view and click the one its map starts at."));
+    kids.push(el("div", { class: "tip" },
+      (f?.start_name ? `Started at ${f.start_name}, picked for you. ` : "Length misses. ") +
+      "Try another combination: AllTrails' own trailhead (Trailheads in view, then click it), Walk every named trail on or off, Fit the length on or off, or a trail its map shows but its name doesn't, added to Named trails."));
   if (s.segments.length) {
     kids.push(el("ul", {}, ...s.segments.map(c => el("li", {},
       `${c.name}: `, c.used ? fmtShort(c.used_m) : el("span", { class: "miss" }, c.found ? (c.touched ? "touched, not walked" : "not walked") : "not in OSM")))));

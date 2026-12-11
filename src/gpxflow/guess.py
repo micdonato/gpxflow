@@ -158,6 +158,19 @@ def start_points(data: overpass.OsmData) -> list[overpass.Poi]:
     ]
 
 
+def _remembered(name: str, view: tuple[float, float, float, float]) -> tuple[LatLon, float] | None:
+    """Where the trail is, from a download already in memory: a rerun skips locate's calls."""
+    s, w, n, e = view
+    for data in overpass.networks_holding(((s + n) / 2, (w + e) / 2)):
+        trail = match_trail(name, list(data.ways.values()))
+        if trail is not None:
+            points = [q for line in trail.lines for q in line]
+            lats, lons = [p[0] for p in points], [p[1] for p in points]
+            centre = ((min(lats) + max(lats)) / 2, (min(lons) + max(lons)) / 2)
+            return centre, max(haversine(centre, p) for p in points)
+    return None
+
+
 def fill(
     client: HttpClient,
     name: str,
@@ -168,11 +181,11 @@ def fill(
 ) -> tuple[Filled, overpass.OsmData]:
     """Infer start, route type and length, whichever are missing; also return the network
     downloaded to do it, for the planner to route on."""
-    centre, reach = locate(client, name, view)
+    centre, reach = _remembered(name, view) or locate(client, name, view)
     radius = reach + TRAILHEAD_REACH_M + MIN_NETWORK_RADIUS_M
     if length:
         radius = max(radius, NETWORK_RADIUS_FACTOR * length)
-    data = overpass.parse(overpass.fetch(client, overpass.network_query(centre, radius)))
+    data = overpass.network(client, centre, radius)
     trail = match_trail(name, list(data.ways.values()))
     if trail is None:
         raise _no_trail(name)
@@ -190,12 +203,18 @@ def fill(
         out.notes.append(f"Start: {out.start_name}, the nearest place to the trail.")
         start = out.start
     if route_type == "auto":
-        out.route_type = "loop" if trail.closed else "out-and-back"
-        out.notes.append(
-            "Loop: the trail closes on itself."
-            if trail.closed
-            else "Out and back: the trail doesn't close on itself."
-        )
+        said = parse_trail_name(name).route_type
+        if said:
+            out.route_type = said
+            kind = "Loop" if said == "loop" else "Out and back"
+            out.notes.append(f"{kind}: AllTrails' name says so.")
+        else:
+            out.route_type = "loop" if trail.closed else "out-and-back"
+            out.notes.append(
+                "Loop: the trail closes on itself."
+                if trail.closed
+                else "Out and back: the trail doesn't close on itself."
+            )
         route_type = out.route_type
     if length is None:
         approach = 2 * APPROACH_DETOUR * trail.distance(start)

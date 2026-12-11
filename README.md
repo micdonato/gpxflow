@@ -57,7 +57,10 @@ gpxflow serve            # opens http://127.0.0.1:8765/
 ```
 
 A form for the same options. The trail name and a map on the park are enough: Run finds the
-trail in OSM, starts at the trailhead nearest it and walks all of it. Or find the park by name,
+trail in OSM, starts at the trailhead nearest it and walks all of it. A name that lists several
+trails ("A and B and C Loop") also needs AllTrails' length, since its route uses only part of each.
+Repeat runs on the same trail reuse the map data already downloaded, so only the first waits on
+Overpass. Or find the park by name,
 press **Trailheads in view** and click one (trailheads, visitor centres and parking by a
 trail; or pick any spot on the map), and add the length, gain and named trails from AllTrails
 to check the route against them. Each run adds a line to the map with its

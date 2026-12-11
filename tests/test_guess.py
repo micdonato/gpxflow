@@ -74,3 +74,29 @@ def test_start_goes_by_the_first_trail_the_name_lists() -> None:
     # A lot at Gazos Creek Road's far end touches the trail, but not where AllTrails starts.
     assert first.distance((37.175, -122.33)) > 5000 > first.distance((37.175, -122.221))
     assert guess.lead(trail, "Redwood Trail") is trail
+
+
+def test_a_rerun_reuses_the_download_that_covers_it(config: Config) -> None:
+    calls = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, content=(BB / "network.json").read_bytes())
+
+    with HttpClient(config, transport=httpx.MockTransport(handle), sleep=lambda s: None) as c:
+        wide = overpass.network(c, (37.172, -122.222), 5000)
+        assert overpass.network(c, (37.175, -122.222), 3000) is wide  # inside: no call
+        overpass.network(c, (37.30, -122.222), 3000)  # elsewhere: asks
+    assert len(calls) == 2
+    assert overpass.networks_holding((37.173, -122.222))[0] is wide
+
+
+@pytest.mark.parametrize(
+    ("name", "said"),
+    [("Dool Trail and Johansen Road and Gazos Creek Road Loop", "loop"),
+     ("Mission Peak Out and Back", "out-and-back"), ("Redwood Trail", None)],
+)  # fmt: skip
+def test_the_name_says_the_route_type(name: str, said: str | None) -> None:
+    from gpxflow.match import parse_trail_name
+
+    assert parse_trail_name(name).route_type == said

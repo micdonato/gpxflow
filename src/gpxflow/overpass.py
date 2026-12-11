@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from gpxflow.geo import LatLon
+from gpxflow.geo import LatLon, haversine
 from gpxflow.http import HttpClient
 
 TRAIL_HIGHWAYS = ("path", "footway", "track", "bridleway", "steps", "pedestrian", "cycleway")
@@ -202,3 +202,29 @@ def parse(payload: dict[str, Any]) -> OsmData:
             way_ids = [m["ref"] for m in el.get("members", []) if m["type"] == "way"]
             data.relations[el["id"]] = Relation(el["id"], way_ids, tags)
     return data
+
+
+# A serve session tries option after option on one trail, and Overpass is the slow part: a
+# download that already covers the area asked for is reused instead of asked for again.
+KEEP_NETWORKS = 4
+_networks: list[tuple[LatLon, float, OsmData]] = []  # (centre, radius, data), newest last
+
+
+def network(client: HttpClient, center: LatLon, radius_m: float) -> OsmData:
+    """The walkable network within radius_m of center, from memory when a download covers it."""
+    for c, r, data in reversed(_networks):
+        if haversine(center, c) + radius_m <= r:
+            return data
+    data = parse(fetch(client, network_query(center, radius_m)))
+    _networks.append((center, radius_m, data))
+    del _networks[:-KEEP_NETWORKS]
+    return data
+
+
+def networks_holding(point: LatLon) -> list[OsmData]:
+    """Downloads kept in memory whose area holds point, newest first."""
+    return [d for c, r, d in reversed(_networks) if haversine(point, c) < r]
+
+
+def forget_networks() -> None:
+    _networks.clear()
