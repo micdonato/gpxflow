@@ -135,6 +135,8 @@
     <textarea id="segments" placeholder="one per line, e.g.&#10;Bootjack Trail&#10;Ben Johnson Trail"></textarea>
     <label for="anchors">Places to pass</label>
     <textarea id="anchors" placeholder="one per line: a peak, a lake, a viewpoint"></textarea>
+    <label class="check" for="peak"><input type="checkbox" id="peak"> <span>Find a peak (experimental)<small>Turn around at the summit the trail is named after.</small></span></label>
+    <input id="peakName" type="text" hidden placeholder="peak name; empty: from the trail name">
 
     <label class="check"><input type="checkbox" id="require"> <span>Walk every named trail<small>Use when a run strays from the trails the hike names.</small></span></label>
     <label class="check"><input type="checkbox" id="fit"> <span>Fit the length<small>With the above: pick the way home that best matches the length.</small></span></label>
@@ -307,7 +309,7 @@ function formOptions() {
   return {
     name: $("name").value.trim(), start, start_name: startName, route_type: type, end,
     length, gain: toM($("gain").value, "ele"), max_ele: toM($("maxEle").value, "ele"),
-    segment_names: lines("segments"), anchor_names: lines("anchors"),
+    segment_names: lines("segments"), anchor_names: withPeak(lines("anchors")),
     require_segments: $("require").checked, fit_length: $("fit").checked,
     start_side: $("startSide").value,
     view: [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()],
@@ -436,6 +438,7 @@ const HINTS = {
   type: "Auto reads Loop or Out and back from the name (\"… Loop\"); otherwise a trail that closes on itself is a loop, and one that doesn't is out and back. Point to point asks for a finish.",
   length: "Optional, to match a hike as another app or a guide gives it (AllTrails, say): copy its length, gain and highest point. Run then picks the route whose length fits and checks the gain against yours. Left blank, it walks the whole trail as OpenStreetMap maps it.",
   segments: "The trails the hike follows, in order, as its page names them. Run favours them; tick Walk every named trail to walk each one end to end.",
+  peak: "Experimental. Run looks for a place named like the peak in the map view and turns around there, as if you had put it last in Places to pass. Leave the peak name empty to take it from the trail name: Clouds Rest Trail turns at Clouds Rest. Use it on an out and back named after its summit.",
   anchors: "Peaks, lakes or viewpoints to go through, in order. On an out and back, the last one is where you turn around. Example: in OpenStreetMap, Clouds Rest Trail runs from Tenaya Lake over the summit and down to the valley. Put Clouds Rest here and Run turns at the summit, as most hikes there do.",
 };
 
@@ -454,7 +457,8 @@ function addHints() {
       closeHints();
       pop.hidden = !open; q.setAttribute("aria-expanded", String(open));
     };
-    label.append(q);
+    // In a checkbox row, the ? follows the title, not the whole row.
+    if (label.classList.contains("check")) label.querySelector("span").firstChild.after(q); else label.append(q);
   }
   // Hints float over the form; a click elsewhere or Esc closes them.
   document.addEventListener("click", e => { if (!e.target.closest(".hint-pop")) closeHints(); });
@@ -698,11 +702,24 @@ function loadOptions(o) {
   save();
 }
 
-const FIELDS = ["name", "place", "start", "type", "units", "end", "length", "gain", "maxEle", "segments", "anchors", "startSide"];
+// Find a peak: the summit goes last among the places to pass, which on an out and back is
+// where Run turns around. Left empty, its name is the trail's, less "via …" and "Trail".
+function peakFromName(name) {
+  return name.replace(/\s+via\s.*$/i, "").replace(/(\s+(trail|loop|hike|path|route|summit))+$/i, "").trim();
+}
+function withPeak(anchors) {
+  if (!$("peak").checked) return anchors;
+  const peak = $("peakName").value.trim() || peakFromName($("name").value.trim());
+  const last = anchors[anchors.length - 1];
+  return !peak || (last && last.toLowerCase() === peak.toLowerCase()) ? anchors : [...anchors, peak];
+}
+$("peak").addEventListener("change", () => { $("peakName").hidden = !$("peak").checked; });
+
+const FIELDS = ["name", "place", "start", "type", "units", "end", "length", "gain", "maxEle", "segments", "anchors", "startSide", "peakName"];
 function save() {
   const doc = { startName };
   for (const f of FIELDS) doc[f] = $(f).value;
-  doc.require = $("require").checked; doc.fit = $("fit").checked;
+  doc.require = $("require").checked; doc.fit = $("fit").checked; doc.peak = $("peak").checked;
   localStorage.setItem(STORE, JSON.stringify(doc));
 }
 function restore() {
@@ -710,6 +727,7 @@ function restore() {
   if (!doc) return updateUnits();
   for (const f of FIELDS) if (doc[f] != null) $(f).value = doc[f];
   $("require").checked = !!doc.require; $("fit").checked = !!doc.fit;
+  $("peak").checked = !!doc.peak; $("peakName").hidden = !doc.peak;
   $("endRow").hidden = $("type").value !== "point-to-point";
   units = $("units").value;
   updateUnits();
