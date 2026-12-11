@@ -44,6 +44,8 @@
   button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
   button:hover { border-color: #9aa4ab; }
   button.primary { background: #1d5fbf; border-color: #1d5fbf; color: #fff; font-weight: 600; width: 100%; padding: 9px; margin-top: 14px; }
+  /* Run stays in sight however long the form gets; the status line under it shows the wait. */
+  #runbar { position: sticky; bottom: -40px; background: var(--bg); padding: 2px 0 12px; margin-bottom: -12px; box-shadow: 0 -8px 8px -8px rgba(0,0,0,.25); }
   button.primary:disabled { background: #8aa6cf; border-color: #8aa6cf; cursor: wait; }
   button.small { padding: 2px 8px; font-size: 12px; }
   button.armed { background: #fff3c4; border-color: #d9b100; }
@@ -134,8 +136,10 @@
     <label class="check"><input type="checkbox" id="require"> <span>Walk every named trail<small>Use when a run strays from the trails the hike names.</small></span></label>
     <label class="check"><input type="checkbox" id="fit"> <span>Fit the length<small>With the above: pick the way home that best matches the length.</small></span></label>
 
-    <button class="primary" id="run" type="submit">Run</button>
-    <div id="status"></div>
+    <div id="runbar">
+      <button class="primary" id="run" type="submit">Run</button>
+      <div id="status"></div>
+    </div>
   </form>
 
 </aside>
