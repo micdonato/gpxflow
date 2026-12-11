@@ -66,6 +66,16 @@ elevation profile under the map and the GPX), so you can compare option sets
 side by side with AllTrails' map in another tab. It listens on this computer only
 (`--port N`, `--no-browser`).
 
+### Why a run can take a minute
+
+Most of the wait is Overpass, the public OpenStreetMap query service gpxflow downloads the
+trail network from. It is free, shared and often overloaded: a call can take 30–80 s, or fail
+with "at capacity" (try again after about 20 s). A name-only build asks it once. Running our
+own Overpass would make this fast, but a server that holds the OSM data costs money that
+gpxflow, a free project, doesn't have. If enough people use it and donations cover the cost,
+we'll run one. If you already have an Overpass instance, set `overpass_url` (see
+[Configuration](#configuration)).
+
 ### With Claude Code
 
 The `trail-planner` skill in `.claude/skills/` drives the whole flow from a request like
