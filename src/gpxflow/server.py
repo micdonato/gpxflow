@@ -21,7 +21,8 @@ from urllib.parse import parse_qs, urlsplit
 from gpxflow import gpx, graph, planner
 from gpxflow.config import Config
 from gpxflow.http import HttpClient, ServiceError
-from gpxflow.resolve import resolve
+from gpxflow.photon import search as places
+from gpxflow.resolve import trailheads, view_too_big
 
 DEFAULT_PORT = 8765
 HOST = "127.0.0.1"
@@ -147,8 +148,10 @@ class Handler(BaseHTTPRequestHandler):
             file, content_type = STATIC[url.path]
             body = resources.files("gpxflow").joinpath("web", file).read_bytes()
             return self._send(HTTPStatus.OK, body, content_type)
-        if url.path == "/api/resolve":
-            return self._resolve(parse_qs(url.query))
+        if url.path == "/api/places":
+            return self._places(parse_qs(url.query))
+        if url.path == "/api/trailheads":
+            return self._trailheads(parse_qs(url.query))
         self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
 
     def do_POST(self) -> None:
@@ -171,18 +174,27 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
         self._guarded(lambda client: run_build(client, req))
 
-    def _resolve(self, query: dict[str, list[str]]) -> None:
+    def _places(self, query: dict[str, list[str]]) -> None:
         q = (query.get("q") or [""])[0].strip()
         if not q:
             return self._json(HTTPStatus.BAD_REQUEST, {"error": "q is required"})
-        area = (query.get("area") or [""])[0].strip() or None
         try:
             near = _latlon(query["near"][0].split(","), "near") if query.get("near") else None
         except BadRequest as exc:
             return self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-        self._guarded(
-            lambda client: [c.as_dict() for c in resolve(client, q, area=area, near=near)]
-        )
+        self._guarded(lambda client: places(client, q, near))
+
+    def _trailheads(self, query: dict[str, list[str]]) -> None:
+        try:
+            parts = [float(x) for x in (query.get("bbox") or [""])[0].split(",")]
+            if len(parts) != 4:
+                raise ValueError
+        except ValueError:
+            return self._json(HTTPStatus.BAD_REQUEST, {"error": "bbox is south,west,north,east"})
+        bbox = (parts[0], parts[1], parts[2], parts[3])
+        if view_too_big(bbox):
+            return self._json(HTTPStatus.BAD_REQUEST, {"error": "Zoom in to find trailheads."})
+        self._guarded(lambda client: [c.as_dict() for c in trailheads(client, bbox)])
 
     def _guarded(self, work: Any) -> None:
         try:

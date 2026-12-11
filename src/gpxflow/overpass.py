@@ -17,6 +17,7 @@ PARK_ROAD_HIGHWAYS = ("service", "unclassified")
 TOWN_ROAD_HIGHWAYS = ("residential", "living_street")
 ROAD_HIGHWAYS = PARK_ROAD_HIGHWAYS + TOWN_ROAD_HIGHWAYS
 ROAD_RADIUS_M = 1500
+PARKING_NEAR_TRAIL_M = 100
 URBAN_FOOTWAYS = "^(sidewalk|crossing|traffic_island|access_aisle)$"
 POI_FILTERS = (
     '[natural~"^(peak|volcano|saddle|spring)$"]',
@@ -131,6 +132,26 @@ def named_features_query(bbox: tuple[float, float, float, float]) -> str:
   way{box}[highway~"{_highway_regex(False)}"][name];
   rel{box}[route~"^(hiking|foot|walking)$"][name];
 );
+out center tags;
+"""
+
+
+def trailheads_query(bbox: tuple[float, float, float, float]) -> str:
+    """Places to start a hike in a box: trailheads, visitor centres, and parking by a trail."""
+    s, w, n, e = bbox
+    box = f"({s:.6f},{w:.6f},{n:.6f},{e:.6f})"
+    return f"""[out:json][timeout:60];
+(
+  nwr{box}[highway="trailhead"];
+  nwr{box}[amenity="ranger_station"];
+  nwr{box}[tourism="information"][information~"^(office|visitor_centre)$"];
+)->.heads;
+(
+  way{box}[highway~"^(path|bridleway)$"];
+  way{box}[highway~"^(footway|track)$"][name];
+)->.trails;
+nwr{box}[amenity="parking"][access!~"^(private|no|customers)$"](around.trails:{PARKING_NEAR_TRAIL_M})->.lots;
+(.heads; .lots;);
 out center tags;
 """
 

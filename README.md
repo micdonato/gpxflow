@@ -56,7 +56,8 @@ layers for geojson.io), `--no-brouter` (graph geometry, no elevation).
 gpxflow serve            # opens http://127.0.0.1:8765/
 ```
 
-A form for the same options: search for the trailhead (or pick it on the map), type the length,
+A form for the same options: find the park by name, press **Trailheads in view** and click one
+(trailheads, visitor centres and parking by a trail; or pick any spot on the map), type the length,
 gain and named trails from AllTrails, press Run. Each run adds a line to the map with its
 deltas, warnings and metres per named trail, a GPX download and a Reverse button (flips the
 elevation profile under the map and the GPX), so you can compare option sets
@@ -96,7 +97,7 @@ claude mcp add alltrails --transport http https://www.alltrails.com/mcp
 ## Configuration
 
 Defaults, then `~/.config/gpxflow/config.toml`, then `GPXFLOW_*` environment variables:
-`overpass_url`, `nominatim_url`, `brouter_url`, `brouter_profile` (`hiking-mountain`),
+`overpass_url`, `nominatim_url`, `photon_url`, `brouter_url`, `brouter_profile` (`hiking-mountain`),
 `contact`, `cache_dir`, `cache_ttl`, `timeout`, `max_retries`.
 
 **If you fork this, set `contact`** (`GPXFLOW_CONTACT`) to your own URL or email: it goes in

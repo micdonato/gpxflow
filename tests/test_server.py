@@ -14,6 +14,7 @@ from gpxflow.config import Config
 from gpxflow.http import HttpClient
 
 MP = FIXTURES / "mission-peak"
+MW = FIXTURES / "muir-woods"
 # Taken before conftest's offline guard replaces them; the tests reopen loopback only.
 _connect = socket.socket.connect
 _create_connection = socket.create_connection
@@ -29,6 +30,10 @@ LOOP = {
 
 def _handle(request: httpx.Request) -> httpx.Response:
     url = str(request.url)
+    if "interpreter" in url and b"lots" in request.content:
+        return httpx.Response(200, content=(MW / "trailheads.json").read_bytes())
+    if "photon" in url:
+        return httpx.Response(200, content=(MW / "photon.json").read_bytes())
     if "interpreter" in url:
         return httpx.Response(200, content=(MP / "overpass.json").read_bytes())
     if "brouter" in url:
@@ -104,7 +109,35 @@ def test_build_needs_json(srv: server.GpxflowServer) -> None:
 def test_bad_request_says_what_is_wrong(srv: server.GpxflowServer) -> None:
     status, raw = _call(srv, "POST", "/api/build", {**LOOP, "start": "here"})
     assert status == 400 and "start" in json.loads(raw)["error"]
-    assert _call(srv, "GET", "/api/resolve?q=")[0] == 400
+    assert _call(srv, "GET", "/api/places?q=")[0] == 400
+    assert _call(srv, "GET", "/api/trailheads?bbox=1,2,3")[0] == 400
+    status, raw = _call(srv, "GET", "/api/trailheads?bbox=37,-123,38,-122")
+    assert status == 400 and "Zoom in" in json.loads(raw)["error"]
+
+
+def test_places_move_the_map(srv: server.GpxflowServer) -> None:
+    status, raw = _call(srv, "GET", "/api/places?q=Muir+Woods&near=37.8,-122.4")
+    found = json.loads(raw)
+    park = found[0]
+    assert status == 200 and park["name"] == "Muir Woods National Monument"
+    assert park["where"].endswith("California, United States")
+    s, w, n, e = park["bbox"]
+    assert s < 37.8928 < n and w < -122.57248 < e  # the visitor centre is in view
+    # Mapped twice (national park and nature reserve): listed once.
+    assert [p["name"] for p in found].count("Muir Woods National Monument") == 1
+    # A place without an extent still gets a box to zoom to.
+    assert all(p["bbox"][0] < p["lat"] < p["bbox"][2] for p in found)
+
+
+def test_trailheads_in_view_named_first(srv: server.GpxflowServer) -> None:
+    status, raw = _call(srv, "GET", "/api/trailheads?bbox=37.88,-122.60,37.91,-122.56")
+    found = json.loads(raw)
+    assert status == 200
+    assert found[0]["name"] == "Muir Woods National Monument Visitor Center"
+    assert found[0]["kind"] == "Visitor centre"
+    kinds = [c["kind"] for c in found]
+    # The unnamed ranger station sits inside the visitor centre: one place, listed once.
+    assert "Ranger station" not in kinds and kinds.count("Trail parking") == 6
 
 
 def test_request_from_json() -> None:

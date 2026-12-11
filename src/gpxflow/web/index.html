@@ -45,6 +45,7 @@
   #results li:last-child { border-bottom: 0; }
   #results li:hover { background: #eef3fb; }
   #results small { color: var(--muted); }
+  details.adv { margin-top: 6px; font-size: 13px; } details.adv summary { cursor: pointer; color: var(--muted); }
   .run { background: #fff; border: 1px solid var(--line); border-left: 6px solid var(--c); border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; }
   .run.hidden { opacity: .55; }
   .run header { display: flex; align-items: center; gap: 8px; }
@@ -65,18 +66,21 @@
     <label for="name">Trail name</label>
     <input id="name" type="text" required placeholder="as on AllTrails">
 
-    <label for="q">Trailhead</label>
+    <label for="place">Start</label>
     <div class="row">
-      <input id="q" type="text" placeholder="e.g. Muir Woods Visitor Center">
-      <button type="button" id="search" style="flex:0 0 auto">Search</button>
+      <input id="place" type="text" placeholder="park or place, e.g. Muir Woods">
+      <button type="button" id="findPlace" style="flex:0 0 auto">Go</button>
     </div>
-    <input id="area" type="text" placeholder="park or area (optional, narrows the search)" style="margin-top:6px">
-    <ul id="results"></ul>
     <div class="row" style="margin-top:6px">
-      <input id="start" type="text" placeholder="lat, lon" required>
-      <button type="button" id="pickStart" style="flex:0 0 auto">Pick on map</button>
+      <button type="button" id="findHeads">Trailheads in view</button>
+      <button type="button" id="pickStart">Pick on map</button>
     </div>
-    <div class="hint" id="startName"></div>
+    <ul id="results"></ul>
+    <div class="hint" id="startName">Find the park, then pick a trailhead or click the map.</div>
+    <details class="adv"><summary>Advanced</summary>
+      <label for="start">Start lat, lon</label>
+      <input id="start" type="text" placeholder="lat, lon">
+    </details>
 
     <div class="row">
       <div><label for="type">Route type</label>
@@ -137,6 +141,7 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
 }).addTo(map);
 
 let startName = null, picking = null, startMarker = null, endMarker = null;
+const heads = L.layerGroup();
 const runs = [];
 
 function el(tag, attrs = {}, ...kids) {
@@ -170,7 +175,7 @@ function setPoint(which, latlng, name) {
   const text = `${latlng[0].toFixed(6)}, ${latlng[1].toFixed(6)}`;
   if (which === "start") {
     $("start").value = text; startName = name || null;
-    $("startName").textContent = name ? `Start: ${name}` : "";
+    $("startName").textContent = `Start: ${name || text}`;
     startMarker = placeMarker(startMarker, latlng, "#111", name || "Start");
   } else {
     $("end").value = text;
@@ -200,28 +205,52 @@ async function api(url, options) {
   return doc;
 }
 
-async function search() {
-  const q = $("q").value.trim(); if (!q) return;
-  const params = new URLSearchParams({ q });
-  if ($("area").value.trim()) params.set("area", $("area").value.trim());
-  const near = parseLatLon($("start").value) || (map.getZoom() >= 11 ? [map.getCenter().lat, map.getCenter().lng] : null);
-  if (near) params.set("near", near.join(","));
+function choice(label, detail, onclick) {
+  return el("li", { onclick }, label, el("br"), el("small", {}, detail));
+}
+
+async function findPlace() {
+  const q = $("place").value.trim(); if (!q) return;
   setStatus("Searching OpenStreetMap…");
   $("results").replaceChildren();
+  const go = p => { map.fitBounds([[p.bbox[0], p.bbox[1]], [p.bbox[2], p.bbox[3]]], { maxZoom: 15 }); $("results").replaceChildren(); setStatus("Now press Trailheads in view, or click the map with Pick on map."); };
   try {
-    const found = await api(`/api/resolve?${params}`);
-    setStatus(found.length ? "Pick the trailhead:" : "Nothing found. Try the park name in the area box, or pick on the map.");
+    const params = new URLSearchParams({ q });
+    if (map.getZoom() >= 8) params.set("near", `${map.getCenter().lat},${map.getCenter().lng}`);
+    const found = await api(`/api/places?${params}`);
+    if (found.length === 1) return go(found[0]);
+    setStatus(found.length ? "Which one?" : "Nothing found. Try the park's name.");
+    for (const p of found) $("results").append(choice(p.name, p.where, () => go(p)));
+  } catch (err) { setStatus(err.message, true); }
+}
+
+function chooseHead(c) {
+  setPoint("start", [c.lat, c.lon], c.name);
+  heads.clearLayers(); $("results").replaceChildren(); setStatus("");
+}
+
+async function findHeads() {
+  const b = map.getBounds();
+  const bbox = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(v => v.toFixed(6)).join(",");
+  setStatus("Looking for trailheads in view…");
+  heads.clearLayers(); $("results").replaceChildren();
+  try {
+    const found = await api(`/api/trailheads?${new URLSearchParams({ bbox })}`);
+    setStatus(found.length ? `${found.length} in view: click one on the map or the list.` : "None tagged in view. Pan or zoom out a little, or use Pick on map.");
     for (const c of found) {
       const ele = c.ele != null ? ` · ${fmtEle(c.ele)}` : "";
-      $("results").append(el("li", { onclick: () => { setPoint("start", [c.lat, c.lon], c.name); map.setView([c.lat, c.lon], 14); $("results").replaceChildren(); setStatus(""); } },
-        c.name, el("br"), el("small", {}, `${c.kind}${ele} · ${c.lat.toFixed(5)}, ${c.lon.toFixed(5)}`)));
+      const title = c.name === c.kind ? c.kind : `${c.name} (${c.kind})`;
+      L.circleMarker([c.lat, c.lon], { radius: 6, color: "#fff", weight: 2, fillColor: c.kind === "Trail parking" ? "#5b6b78" : "#2a7d3b", fillOpacity: 1 })
+        .bindTooltip(title).on("click", ev => { L.DomEvent.stopPropagation(ev); chooseHead(c); }).addTo(heads);
+      $("results").append(choice(c.name, `${c.kind}${ele}`, () => { chooseHead(c); map.setView([c.lat, c.lon], Math.max(map.getZoom(), 15)); }));
     }
+    heads.addTo(map);
   } catch (err) { setStatus(err.message, true); }
 }
 
 function formOptions() {
   const start = parseLatLon($("start").value);
-  if (!start) throw new Error("Set the start: search for the trailhead, type lat, lon, or pick it on the map.");
+  if (!start) throw new Error("Set the start: Trailheads in view, or Pick on map.");
   const type = $("type").value;
   const end = type === "point-to-point" ? parseLatLon($("end").value) : null;
   if (type === "point-to-point" && !end) throw new Error("A point-to-point route needs a finish.");
@@ -349,7 +378,7 @@ function loadOptions(o) {
   save();
 }
 
-const FIELDS = ["name", "q", "area", "start", "type", "units", "end", "length", "gain", "maxEle", "segments", "anchors"];
+const FIELDS = ["name", "place", "start", "type", "units", "end", "length", "gain", "maxEle", "segments", "anchors"];
 function save() {
   const doc = { startName };
   for (const f of FIELDS) doc[f] = $(f).value;
@@ -448,8 +477,9 @@ window.addEventListener("resize", () => { if (runs.length) drawProfile(); });
 
 $("form").addEventListener("submit", runBuild);
 $("form").addEventListener("change", save);
-$("search").addEventListener("click", search);
-$("q").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); search(); } });
+$("findPlace").addEventListener("click", findPlace);
+$("place").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); findPlace(); } });
+$("findHeads").addEventListener("click", findHeads);
 $("pickStart").addEventListener("click", () => arm("start"));
 $("pickEnd").addEventListener("click", () => arm("end"));
 $("start").addEventListener("change", () => { const p = parseLatLon($("start").value); if (p) setPoint("start", p, null); });

@@ -147,3 +147,48 @@ def resolve(
             )
         )
     return dedupe(cands)[:limit]
+
+
+START_KINDS = {
+    "trailhead": "Trailhead",
+    "visitor_centre": "Visitor centre",
+    "office": "Visitor centre",
+    "ranger_station": "Ranger station",
+    "parking": "Trail parking",
+}
+MAX_VIEW_M = 25_000  # diagonal of the map view /api/trailheads will search
+
+
+def view_too_big(bbox: tuple[float, float, float, float]) -> bool:
+    s, w, n, e = bbox
+    return haversine((s, w), (n, e)) > MAX_VIEW_M
+
+
+def _start_kind(poi: overpass.Poi) -> str:
+    t = poi.tags
+    key = t.get("highway") or t.get("amenity") or t.get("information") or ""
+    return START_KINDS.get(key, "Trailhead")
+
+
+def trailheads(client: HttpClient, bbox: tuple[float, float, float, float]) -> list[Candidate]:
+    """Where a hike can start inside the map view, named ones first."""
+    data = overpass.parse(overpass.fetch(client, overpass.trailheads_query(bbox)))
+    cands = [
+        Candidate(
+            name=p.name or _start_kind(p),
+            kind=_start_kind(p),
+            lat=p.lat,
+            lon=p.lon,
+            score=1.0 if p.name else 0.0,
+            source="overpass",
+            osm=f"{p.osm_type}/{p.id}",
+            ele=p.ele,
+        )
+        for p in data.pois
+    ]
+    kept: list[Candidate] = []
+    # An unnamed ranger station inside a named visitor centre is the same place.
+    for c in sorted(cands, key=lambda c: -c.score):
+        if c.score or not any(haversine((k.lat, k.lon), (c.lat, c.lon)) < 50 for k in kept):
+            kept.append(c)
+    return kept

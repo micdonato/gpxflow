@@ -1,0 +1,106 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API 0.7.62.11 87bfad18",
+  "osm3s": {
+    "timestamp_osm_base": "2026-12-11T03:53:01Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+
+{
+  "type": "node",
+  "id": 1250312226,
+  "lat": 37.8927962,
+  "lon": -122.5724843,
+  "tags": {
+    "information": "office",
+    "name": "Muir Woods National Monument Visitor Center",
+    "tourism": "information"
+  }
+},
+{
+  "type": "node",
+  "id": 12001403469,
+  "lat": 37.8849857,
+  "lon": -122.5706681,
+  "tags": {
+    "amenity": "parking"
+  }
+},
+{
+  "type": "way",
+  "id": 24167076,
+  "center": {
+    "lat": 37.8913201,
+    "lon": -122.5687951
+  },
+  "tags": {
+    "amenity": "parking",
+    "wheelchair": "yes"
+  }
+},
+{
+  "type": "way",
+  "id": 41657026,
+  "center": {
+    "lat": 37.9040851,
+    "lon": -122.5808242
+  },
+  "tags": {
+    "amenity": "parking",
+    "name": "Alice Eastwood Group Campground"
+  }
+},
+{
+  "type": "way",
+  "id": 44035364,
+  "center": {
+    "lat": 37.8923161,
+    "lon": -122.5715020
+  },
+  "tags": {
+    "amenity": "parking",
+    "capacity:disabled": "8",
+    "fee": "destination",
+    "lit": "no",
+    "opening_hours": "24/7"
+  }
+},
+{
+  "type": "way",
+  "id": 109148047,
+  "center": {
+    "lat": 37.8928370,
+    "lon": -122.5724527
+  },
+  "tags": {
+    "amenity": "ranger_station",
+    "building": "yes"
+  }
+},
+{
+  "type": "way",
+  "id": 481708165,
+  "center": {
+    "lat": 37.8903051,
+    "lon": -122.5662988
+  },
+  "tags": {
+    "amenity": "parking"
+  }
+},
+{
+  "type": "way",
+  "id": 899659943,
+  "center": {
+    "lat": 37.9083500,
+    "lon": -122.5760432
+  },
+  "tags": {
+    "amenity": "parking",
+    "parking": "surface"
+  }
+}
+
+  ]
+}

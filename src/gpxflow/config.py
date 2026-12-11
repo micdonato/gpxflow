@@ -22,6 +22,7 @@ def default_config_path() -> Path:
 class Config:
     overpass_url: str = "https://overpass-api.de/api/interpreter"
     nominatim_url: str = "https://nominatim.openstreetmap.org"
+    photon_url: str = "https://photon.komoot.io"
     brouter_url: str = "https://brouter.de/brouter"
     brouter_profile: str = "hiking-mountain"
     # Shown in the User-Agent so service operators can reach the project.
