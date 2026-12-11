@@ -107,7 +107,8 @@ def lead(trail: Trail, name: str) -> Trail:
 
 def _no_trail(name: str) -> PlanError:
     return PlanError(
-        f"No trail called {name!r} in the map view. Move the map to it, or check the name."
+        f"No trail called {name!r} on the map. Move the map to it or zoom out so it is on "
+        "screen, or check the name."
     )
 
 

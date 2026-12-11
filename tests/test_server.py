@@ -160,3 +160,16 @@ def test_busy_port_falls_back_to_a_free_one(srv: server.GpxflowServer, config: C
     other = server.GpxflowServer(config, srv.server_address[1])
     assert other.server_address[1] != srv.server_address[1]
     other.server_close()
+
+
+def test_warnings_name_the_pages_controls_not_cli_flags() -> None:
+    cli = (
+        "the named trails don't make a loop on their own, so the route comes back along them "
+        "the way it went. AllTrails' route likely uses a trail it doesn't name: check its map "
+        "and add that trail with --segment-name"
+    )
+    assert server.page_text(cli).endswith("add that trail to Named trails")
+    forced = server.page_text("to force it, rerun with its trails as --segment-name (in order) "
+                              "--require-segments")  # fmt: skip
+    assert "--" not in forced and '"Walk every named trail"' in forced
+    assert "--" not in server.page_text("--fit-length needs --require-segments and a loop")

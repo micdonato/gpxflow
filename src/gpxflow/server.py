@@ -107,6 +107,27 @@ def needs_guess(body: dict[str, Any]) -> bool:
     return missing or body.get("route_type") == "auto"
 
 
+# Warnings and errors are written for the CLI; the page names its own controls instead.
+_PAGE_WORDS = [
+    ("rerun with its trails as --segment-name (in order) --require-segments",
+     'add its trails to Named trails, in order, and tick "Walk every named trail"'),
+    ("rerun with --require-segments", 'tick "Walk every named trail"'),
+    ("with --segment-name", "to Named trails"),
+    ("as --segment-name", "to Named trails"),
+    ("at least one --segment-name", "at least one named trail"),
+    ("try --fit-length", 'tick "Fit the length"'),
+    ("--require-segments", '"Walk every named trail"'),
+    ("--fit-length", '"Fit the length"'),
+    ("--segment-name", "Named trails"),
+]  # fmt: skip
+
+
+def page_text(text: str) -> str:
+    for cli, page in _PAGE_WORDS:
+        text = text.replace(cli, page)
+    return text
+
+
 def build(client: HttpClient, body: dict[str, Any]) -> dict[str, Any]:
     """Fill in what the page left out from the trail name and map view, then build."""
     filled = data = None
@@ -157,14 +178,16 @@ def run_build(
         name: [[pos[u]["pos"], pos[v]["pos"]] for u, v in graph.segment_edges(p.graph, name)]
         for name in req.segment_names
     }
+    summary = planner.summary(p)
+    summary["warnings"] = [page_text(w) for w in summary["warnings"]]
     return {
-        "summary": planner.summary(p),
+        "summary": summary,
         "track": [[lat, lon, ele] for (lat, lon), ele in zip(p.track.points, p.track.elevations,
                                                              strict=True)],
         "named": named,
         "gpx": xml,
         "gpx_reversed": xml_back,
-        "reverse_warnings": back.warnings[len(p.warnings):],
+        "reverse_warnings": [page_text(w) for w in back.warnings[len(p.warnings):]],
         "filename": f"{gpx.slugify(req.name)}.gpx",
     }  # fmt: skip
 
@@ -226,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
             if not needs_guess(body):
                 request_from_json(body)  # reject a bad form before any network call
         except (ValueError, planner.PlanError) as exc:
-            return self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return self._json(HTTPStatus.BAD_REQUEST, {"error": page_text(str(exc))})
         self._guarded(lambda client: build(client, body))
 
     def _places(self, query: dict[str, list[str]]) -> None:
@@ -236,7 +259,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             near = _latlon(query["near"][0].split(","), "near") if query.get("near") else None
         except BadRequest as exc:
-            return self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return self._json(HTTPStatus.BAD_REQUEST, {"error": page_text(str(exc))})
         self._guarded(lambda client: places(client, q, near))
 
     def _trailheads(self, query: dict[str, list[str]]) -> None:
@@ -256,9 +279,9 @@ class Handler(BaseHTTPRequestHandler):
             with HttpClient(self.server.config) as client:
                 result = work(client)
         except BadRequest as exc:
-            return self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return self._json(HTTPStatus.BAD_REQUEST, {"error": page_text(str(exc))})
         except (planner.PlanError, ServiceError) as exc:
-            return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": str(exc)})
+            return self._json(HTTPStatus.UNPROCESSABLE_ENTITY, {"error": page_text(str(exc))})
         except Exception as exc:  # the page shows it; the server keeps running
             traceback.print_exc()
             return self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"internal: {exc}"})
