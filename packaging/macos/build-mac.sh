@@ -5,13 +5,13 @@
 #   packaging/macos/build-mac.sh       # build, sign, notarize: dist/gpxflow-<version>.dmg
 #
 # Needs: Xcode Command Line Tools (xcode-select --install), uv (https://docs.astral.sh/uv/),
-# and for the .dmg a "Developer ID Application" certificate for team XXXXXXXXXX in the keychain.
+# and for the .dmg a "Developer ID Application" certificate in the keychain, with its team ID
+# in GPXFLOW_TEAM (export GPXFLOW_TEAM=XXXXXXXXXX in ~/.zshrc).
 # The first notarization asks for your Apple ID and an app-specific password
 # (appleid.apple.com → Sign-In and Security → App-Specific Passwords); Briefcase keeps them
 # in the keychain for next time.
 set -euo pipefail
 
-TEAM=XXXXXXXXXX
 PYTHON=3.12  # the app ships this Python: Briefcase bundles the one it runs on
 mode=${1:-package}
 
@@ -44,6 +44,7 @@ if [[ $mode == run ]]; then
   exit
 fi
 
+TEAM=${GPXFLOW_TEAM:?Set GPXFLOW_TEAM to your Apple team ID (export GPXFLOW_TEAM=XXXXXXXXXX in ~/.zshrc)}
 identity=$(security find-identity -v -p codesigning | grep "Developer ID Application" | grep "($TEAM)" | head -1 | sed -E 's/.*"(.*)"/\1/' || true)
 if [[ -z $identity ]]; then
   cat >&2 <<EOF
