@@ -11,36 +11,64 @@ to match a hike as another app or a guidebook describes it.
 
 ## Install
 
-Needs Python 3.11+ and [uv](https://docs.astral.sh/uv/).
+The easiest way is the [Mac app](#mac-app): a map in its own window, where you name a trail,
+press Run and save the GPX. No terminal, nothing else to install.
+
+To have Claude plan hikes for you, install the [Claude Code plugin](#claude-code-plugin). It
+needs Claude Code and uv; on a Mac, Homebrew installs uv.
+
+Lastly, you can [install from source](#from-source) and use the command line or the map page
+in your browser, on any OS.
+
+## Mac app
+
+Download `gpxflow-<version>.dmg` from
+[Releases](https://github.com/micdonato/gpxflow/releases), open it and drag gpxflow to
+Applications.
+
+Type the trail name, move the map to the park, press **Run**. Each run gets a line with its
+length and gain, a **Reverse** button and a GPX download, which opens a Save dialog.
+
+## Claude Code plugin
+
+Install uv ([other systems](https://docs.astral.sh/uv/getting-started/installation/)):
 
 ```sh
-uv tool install .                 # the CLI
+brew install uv
 ```
 
-Claude Code plugin (in Claude Code):
+Then, in Claude Code:
 
 ```
 /plugin install gpxflow --marketplace micdonato/gpxflow
 ```
 
 Before Claude Code 2.1.275: `/plugin marketplace add micdonato/gpxflow`, then
-`/plugin install gpxflow@gpxflow`.
+`/plugin install gpxflow@gpxflow`. The first run takes a minute to set up.
 
-Mac app: a signed `.dmg` comes with the alpha. Until then, build it (see
-[Development](#development)).
+Ask for a hike: "a 10 km loop near Fremont with a summit". The `trail-planner` skill finds
+trails with the AllTrails connector (installed with the plugin), lists candidates, builds the
+one you pick and writes the GPX. "Set up Mission Peak in gpxflow" fills the map page instead.
 
-## Use
+The plugin runs its own copy of gpxflow. It does not talk to the Mac app: the map page opens
+in a browser tab, using the app's server if the app is running. Handing a trail to the app
+window is planned, after alpha.
 
-### Browser
+## From source
+
+Needs Python 3.11+ and [uv](https://docs.astral.sh/uv/).
+
+```sh
+uv tool install git+https://github.com/micdonato/gpxflow
+```
+
+Map page in your browser:
 
 ```sh
 gpxflow serve                     # http://127.0.0.1:8765/, this computer only
 ```
 
-Type the trail name, move the map to the park, press **Run**. Each run gets a line with its
-length and gain, a GPX download and a **Reverse** button.
-
-### CLI
+Command line:
 
 ```sh
 gpxflow build --name "Mission Peak Loop" --area "Mission Peak Regional Preserve" -o ~/hikes
@@ -56,28 +84,11 @@ gpxflow build --name "Mission Peak Loop from Stanford Avenue Staging Area" \
 ```
 
 `gpxflow build --help` lists the rest (`--segment-name`, `--require-segments`, `--reverse`,
-`--json`, …).
-
-To fill the browser page instead of building:
+`--json`, …). To fill the map page instead of building:
 
 ```sh
 gpxflow open --name "Mission Peak Loop" --area "Mission Peak Regional Preserve" --length 9817 --type loop
 ```
-
-### Mac app
-
-The browser page in its own window. A GPX gets a Save dialog; links open in your browser.
-
-### Claude Code plugin
-
-Ask for a hike: "a 10 km loop near Fremont with a summit". The `trail-planner` skill finds
-trails with the AllTrails connector (installed with the plugin), lists candidates, builds the
-one you pick and writes the GPX. "Set up Mission Peak in gpxflow" fills the browser page
-instead.
-
-The plugin runs its own copy of the CLI. It does not talk to the Mac app: `gpxflow open`
-opens a browser tab, reusing the app's server if the app is running. Handing a trail to the
-app window is planned, after alpha.
 
 ## Report a miss
 
@@ -104,6 +115,7 @@ Own BRouter: [docs/self-host-brouter.md](docs/self-host-brouter.md).
 ## Development
 
 ```sh
+git clone https://github.com/micdonato/gpxflow && cd gpxflow
 uv run pytest                     # offline
 uv run ruff check && uv run ruff format --check
 uv run --extra app python -m gpxflow           # the app window, any OS
