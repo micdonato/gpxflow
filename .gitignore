@@ -11,3 +11,8 @@ build/
 *.gpx
 !tests/fixtures/**/*.gpx
 CHECKPOINT.md
+
+# Mac build leftovers
+.briefcase/
+logs/
+.DS_Store
