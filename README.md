@@ -72,7 +72,7 @@ Most of the wait is Overpass, the public OpenStreetMap query service gpxflow dow
 trail network from. It is free, shared and often overloaded: a call can take 30–80 s, or fail
 with "at capacity" (try again after about 20 s). A name-only build asks it once. Running our
 own Overpass would make this fast, but a server that holds the OSM data costs money that
-gpxflow, a free project, doesn't have. If enough people use it and donations cover the cost,
+gpxflow, a free project, doesn't have at the moment. If enough people use it and donations cover the cost,
 we'll run one. If you already have an Overpass instance, set `overpass_url` (see
 [Configuration](#configuration)).
 
