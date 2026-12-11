@@ -106,6 +106,8 @@ valley, and Run walks all of it.
 **Clouds Rest to the summit and back.** Same, with "Clouds Rest" under Places to pass. On an
 out and back the last place to pass is where you turn around: about 19.5 km from Sunrise
 Lakes Trailhead, as most hikes there go (AllTrails: 12.6 mi, 3,038 ft).
+Ticking **Find a peak** (experimental) does the same from the trail name alone, and turns
+only at a summit, never at a lake or trailhead of the same name.
 
 **Matching another app's hike.** Copy its length, gain and highest point into the form. Run
 picks the route whose length fits and checks the gain against yours.

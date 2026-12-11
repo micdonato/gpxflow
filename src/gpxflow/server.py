@@ -102,6 +102,7 @@ def request_from_json(body: dict[str, Any]) -> planner.Request:
         start_name=str(body.get("start_name") or "").strip() or None,
         end=_latlon(body["end"], "end") if body.get("end") else None,
         anchor_names=_names(body, "anchor_names"),
+        peak_name=str(body.get("peak_name") or "").strip() or None,
         segment_names=_names(body, "segment_names"),
         require_segments=bool(body.get("require_segments")),
         fit_length=bool(body.get("fit_length")),
@@ -161,7 +162,7 @@ def build(client: HttpClient, body: dict[str, Any]) -> dict[str, Any]:
             body["route_type"],
             _number(body, "length"),
             body.get("start_side") or "auto",
-            turnaround=bool(_names(body, "anchor_names")),
+            turnaround=bool(_names(body, "anchor_names") or body.get("peak_name")),
         )
         given = {
             "start": filled.start,

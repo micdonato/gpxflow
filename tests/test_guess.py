@@ -178,3 +178,27 @@ def test_an_anchor_behind_closed_trails_says_so() -> None:
     top = (37.02, -121.99)
     assert "closed in OpenStreetMap" in planner._unreachable(full, data, top, 1500)
     assert "1500 m off-trail" in planner._unreachable(full, data, (37.2, -121.5), 1500)
+
+
+def test_find_a_peak_turns_at_the_summit_not_a_lake_of_the_same_name() -> None:
+    from gpxflow import planner
+
+    data = _via_park()
+    data.pois.append(
+        overpass.Poi("node", 200, 37.0, -121.95, {"natural": "water", "name": "Ridge"})
+    )
+    data.pois.append(overpass.Poi("node", 201, 37.0, -121.91, {"natural": "peak", "name": "Ridge"}))
+    req = planner.Request(
+        name="Ridge Trail",
+        start=(37.0, -122.0),
+        route_type="out-and-back",
+        target_length=10_000,
+        peak_name="Ridge",
+    )
+    warnings: list[str] = []
+    [summit] = planner.find_anchors(data, req, warnings)
+    assert (summit.point, summit.kind, warnings) == ((37.0, -121.91), "peak", [])
+
+    req.peak_name = "Falls"
+    assert planner.find_anchors(data, req, warnings) == []
+    assert warnings == ["no peak named 'Falls' in the OSM data around the start"]

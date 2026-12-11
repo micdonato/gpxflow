@@ -22,6 +22,7 @@ ROUTE_TYPES = ("loop", "out-and-back", "point-to-point")
 NETWORK_RADIUS_FACTOR = 0.6  # of target length: a loop or O&B never strays further than L/2
 MIN_NETWORK_RADIUS_M = 1500.0
 ANCHOR_NAME_MATCH = 85.0
+SUMMITS = ("peak", "volcano")  # what Find a peak may turn at: not a lake or trailhead
 PEAK_ELE_TOLERANCE_M = 50.0
 SAME_ANCHOR_M = 100.0
 TOP_CANDIDATES = 3
@@ -46,6 +47,8 @@ class Request:
     vias: list[LatLon] = field(default_factory=list)
     anchors: list[LatLon] = field(default_factory=list)
     anchor_names: list[str] = field(default_factory=list)
+    # A summit to pass last (the turnaround, on an out and back): matched against peaks only.
+    peak_name: str | None = None
     segment_names: list[str] = field(default_factory=list)
     require_segments: bool = False
     fit_length: bool = False
@@ -216,6 +219,17 @@ def find_anchors(data: OsmData, req: Request, warnings: list[str]) -> list[Ancho
         if peaks:
             best = min(peaks, key=lambda p: abs(p.ele - req.max_ele))  # type: ignore[operator]
             add(Anchor(best.name or "Summit", best.latlon, "peak", best.ele, implied=True))
+    if req.peak_name:
+        hits = [
+            c
+            for c in rank_pois(req.peak_name, data, kind="peak", min_score=ANCHOR_NAME_MATCH)
+            if c.kind in SUMMITS
+        ]
+        if hits:
+            c = hits[0]
+            add(Anchor(c.name, (c.lat, c.lon), c.kind, c.ele))
+        else:
+            warnings.append(f"no peak named '{req.peak_name}' in the OSM data around the start")
     return found
 
 
