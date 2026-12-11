@@ -41,6 +41,7 @@ def parse(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 "lon": lon,
                 "bbox": [s, w, n, e],
                 "type": props.get("osm_value", ""),
+                "key": props.get("osm_key", ""),
             }
         )
     return places

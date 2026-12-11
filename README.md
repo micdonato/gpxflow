@@ -26,8 +26,10 @@ Download `gpxflow-<version>.dmg` from
 [Releases](https://github.com/micdonato/gpxflow/releases), open it and drag gpxflow to
 Applications.
 
-Type the trail name, move the map to the park, press **Run**. Each run gets a line with its
-length and gain, a **Reverse** button and a GPX download, which opens a Save dialog.
+Type the trail name, move the map to the park, press **Run**. In a big park (Yosemite, say),
+Run finds the trail by name and zooms to it; if the name is in more than one place, it asks
+which. Each run gets a line with its length and gain, a **Reverse** button and a GPX download,
+which opens a Save dialog.
 
 ## Claude Code plugin
 

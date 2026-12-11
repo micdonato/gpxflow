@@ -422,8 +422,42 @@ const WAIT_LINES = [
   "Grobulating the snwitmmzells…",
 ];
 
+// Zoomed out too far to search the trail network: find the trail's name with the place search,
+// in the view only. One spot (hits within 10 km of each other) → zoom there; several → ask.
+async function findTrailInView() {
+  const name = $("name").value.trim();
+  setStatus(`Looking for ${name} on the map…`);
+  $("results").replaceChildren();
+  const c = map.getCenter();
+  let found;
+  try { found = await api(`/api/places?${new URLSearchParams({ q: name, near: `${c.lat},${c.lng}` })}`); }
+  catch (err) { setStatus(err.message, true); return false; }
+  const view = map.getBounds();
+  const mid = p => L.latLng((p.bbox[0] + p.bbox[2]) / 2, (p.bbox[1] + p.bbox[3]) / 2);
+  const spots = [];
+  // Streets, shops and buildings named after a trail ("Clouds Rest Road", "… Coffee") aren't it.
+  const PATHS = ["path", "footway", "track", "bridleway", "steps", "cycleway"];
+  const outdoors = p => !["highway", "shop", "amenity", "building", "office", "craft"].includes(p.key) || PATHS.includes(p.type);
+  for (const p of found.filter(p => outdoors(p) && view.contains(mid(p)))) {
+    const spot = spots.find(s => map.distance(mid(s[0]), mid(p)) < 10000);
+    if (spot) spot.push(p); else spots.push([p]);
+  }
+  const go = spot => {
+    const b = L.latLngBounds(spot.flatMap(p => [[p.bbox[0], p.bbox[1]], [p.bbox[2], p.bbox[3]]]));
+    map.fitBounds(b, { maxZoom: 13, animate: false });
+    if (map.getZoom() < 12) map.setView(b.getCenter(), 12, { animate: false });
+    $("results").replaceChildren();
+  };
+  if (spots.length === 1) { go(spots[0]); return true; }
+  if (!spots.length) { setStatus(`Couldn't find ${name} in this view. Zoom in on the trail, or set the start.`, true); return false; }
+  setStatus("Which one?");
+  for (const s of spots) $("results").append(choice(s[0].name, s[0].where, () => { go(s); runBuild(); }));
+  return false;
+}
+
 async function runBuild(ev) {
-  ev.preventDefault();
+  ev?.preventDefault();
+  if ($("name").value.trim() && !parseLatLon($("start").value) && map.getZoom() < 12 && !(await findTrailInView())) return;
   let opts;
   try { opts = formOptions(); } catch (err) { return setStatus(err.message, true); }
   save();
