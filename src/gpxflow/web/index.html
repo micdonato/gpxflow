@@ -11,9 +11,15 @@
   html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); }
   body { display: grid; grid-template-columns: 380px 1fr; }
   aside { overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); padding: 14px 16px 40px; }
-  main { position: relative; height: 100%; }
-  #map { height: 100%; }
-  #panel { position: absolute; top: 10px; right: 10px; width: 330px; max-height: calc(100% - 40px); overflow-y: auto; z-index: 1000; background: rgba(246,247,248,.96); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px 6px; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+  main { position: relative; height: 100%; display: flex; flex-direction: column; }
+  #map { flex: 1; min-height: 0; }
+  #profile { height: 170px; border-top: 1px solid var(--line); background: #fff; position: relative; }
+  #profile svg { display: block; width: 100%; height: 100%; }
+  #profile .axis { font-size: 11px; fill: var(--muted); }
+  #profile .grid { stroke: #e6e9eb; }
+  #profileInfo { position: absolute; top: 4px; left: 56px; font-size: 12px; pointer-events: none; }
+  #profileInfo span { margin-right: 12px; font-variant-numeric: tabular-nums; }
+  #panel { position: absolute; top: 10px; right: 10px; width: 330px; max-height: calc(100% - 40px - var(--profile-h, 0px)); overflow-y: auto; z-index: 1000; background: rgba(246,247,248,.96); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px 6px; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
   #panel h2 { margin-top: 8px; }
   #panel:not(.has-runs) .when-runs { display: none; }
   h1 { font-size: 17px; margin: 0 0 12px; }
@@ -108,6 +114,7 @@
 </aside>
 <main>
   <div id="map"></div>
+  <div id="profile" hidden><svg id="profileSvg"></svg><div id="profileInfo"></div></div>
   <section id="panel">
     <h2>Runs</h2>
     <label class="check when-runs"><input type="checkbox" id="showNamed" checked> <span>Highlight named trails</span></label>
@@ -156,6 +163,7 @@ function updateUnits() {
   document.querySelectorAll(".u-len").forEach(e => e.textContent = imperial() ? "(mi)" : "(km)");
   document.querySelectorAll(".u-ele").forEach(e => e.textContent = imperial() ? "(ft)" : "(m)");
   runs.forEach(renderRun);
+  drawProfile();
 }
 
 function setPoint(which, latlng, name) {
@@ -254,12 +262,14 @@ function addRun(opts, result) {
   const group = L.layerGroup([route]).addTo(map);
   if ($("showNamed").checked) group.addLayer(named);
   route.bindTooltip(`Run ${n}`, { sticky: true });
-  const run = { n, color, opts, result, group, route, named, visible: true, node: el("div", { class: "run" }) };
+  const run = { n, color, opts, result, group, route, named, visible: true, node: el("div", { class: "run" }),
+                dist: cumulative(pts), hover: L.circleMarker(pts[0], { radius: 6, color: "#fff", weight: 2, fillColor: color, fillOpacity: 1 }) };
   run.node.style.setProperty("--c", color);
   runs.push(run);
   if (runs.length === 1) { $("runs").replaceChildren(); $("panel").classList.add("has-runs"); }
   $("runs").prepend(run.node);
   renderRun(run);
+  drawProfile();
   map.fitBounds(route.getBounds(), FIT);
 }
 
@@ -304,11 +314,13 @@ function toggle(run, on) {
   run.visible = on;
   if (on) run.group.addTo(map); else run.group.remove();
   run.node.classList.toggle("hidden", !on);
+  drawProfile();
 }
 function removeRun(run) {
-  run.group.remove(); run.node.remove();
+  run.group.remove(); run.node.remove(); run.hover.remove();
   runs.splice(runs.indexOf(run), 1);
   if (!runs.length) $("panel").classList.remove("has-runs");
+  drawProfile();
 }
 function download(run) {
   const url = URL.createObjectURL(new Blob([run.result.gpx], { type: "application/gpx+xml" }));
@@ -349,6 +361,82 @@ function restore() {
   const e = parseLatLon($("end").value);
   if (e && !$("endRow").hidden) setPoint("end", e);
 }
+
+// ---- elevation profile: every visible run with elevation, on one distance axis ----
+const SVGNS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs) { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; }
+function cumulative(pts) {
+  const out = [0], R = 6371008.8, rad = Math.PI / 180;
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b] = [pts[i - 1], pts[i]];
+    const h = Math.sin((b[0] - a[0]) * rad / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin((b[1] - a[1]) * rad / 2) ** 2;
+    out.push(out[i - 1] + 2 * R * Math.asin(Math.sqrt(h)));
+  }
+  return out;
+}
+function niceStep(span, count) {
+  const raw = span / count, mag = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw);
+}
+let profileRuns = [], profileScale = null;
+function drawProfile() {
+  profileRuns = runs.filter(r => r.visible && r.result.track.some(t => t[2] != null));
+  const box = $("profile"), out = $("profileSvg");
+  const show = profileRuns.length > 0;
+  if (box.hidden === show) { box.hidden = !show; document.querySelector("main").style.setProperty("--profile-h", show ? "170px" : "0px"); map.invalidateSize({ pan: false }); }
+  out.replaceChildren(); $("profileInfo").replaceChildren();
+  if (!show) return;
+  const W = out.clientWidth, H = out.clientHeight, m = { l: 52, r: 14, t: 22, b: 22 };
+  const lenUnit = imperial() ? MI : 1000, eleUnit = imperial() ? FT : 1;
+  const maxD = Math.max(...profileRuns.map(r => r.dist[r.dist.length - 1])) / lenUnit;
+  const eles = profileRuns.flatMap(r => r.result.track.map(t => t[2]).filter(e => e != null)).map(e => e / eleUnit);
+  let lo = Math.min(...eles), hi = Math.max(...eles); if (hi - lo < 10) { lo -= 5; hi += 5; }
+  const yStep = niceStep(hi - lo, 3); lo = Math.floor(lo / yStep) * yStep; hi = Math.ceil(hi / yStep) * yStep;
+  const x = d => m.l + (d / maxD) * (W - m.l - m.r), y = e => H - m.b - ((e - lo) / (hi - lo)) * (H - m.t - m.b);
+  profileScale = { m, W, maxD, lenUnit };
+  for (let e = lo; e <= hi + 1e-9; e += yStep) {
+    out.append(svg("line", { class: "grid", x1: m.l, x2: W - m.r, y1: y(e), y2: y(e) }));
+    const t = svg("text", { class: "axis", x: m.l - 6, y: y(e) + 4, "text-anchor": "end" }); t.textContent = Math.round(e); out.append(t);
+  }
+  const xStep = niceStep(maxD, Math.max(2, Math.floor((W - m.l - m.r) / 90)));
+  for (let d = 0; d <= maxD + 1e-9; d += xStep) {
+    const t = svg("text", { class: "axis", x: x(d), y: H - 6, "text-anchor": "middle" }); t.textContent = +d.toFixed(2); out.append(t);
+  }
+  const unitLabel = svg("text", { class: "axis", x: 6, y: 14 }); unitLabel.textContent = imperial() ? "ft · mi" : "m · km"; out.append(unitLabel);
+  for (const r of profileRuns) {
+    let path = "", pen = false;
+    r.result.track.forEach((t, i) => {
+      if (t[2] == null) { pen = false; return; }
+      path += `${pen ? "L" : "M"}${x(r.dist[i] / lenUnit).toFixed(1)},${y(t[2] / eleUnit).toFixed(1)}`; pen = true;
+    });
+    out.append(svg("path", { d: path, fill: "none", stroke: r.color, "stroke-width": 2, "stroke-linejoin": "round" }));
+  }
+  const cursor = svg("line", { id: "profileCursor", x1: 0, x2: 0, y1: m.t, y2: H - m.b, stroke: "#333", "stroke-dasharray": "3 3", visibility: "hidden" });
+  out.append(cursor);
+}
+function profileHover(ev) {
+  if (!profileScale) return;
+  const { m, W, maxD, lenUnit } = profileScale, rect = $("profileSvg").getBoundingClientRect();
+  const px = ev.clientX - rect.left, d = Math.max(0, Math.min(maxD, (px - m.l) / (W - m.l - m.r) * maxD)) * lenUnit;
+  const cursor = $("profileCursor"); cursor.setAttribute("x1", px); cursor.setAttribute("x2", px); cursor.setAttribute("visibility", "visible");
+  const info = [];
+  for (const r of profileRuns) {
+    if (d > r.dist[r.dist.length - 1]) { r.hover.remove(); continue; }
+    let i = r.dist.findIndex(v => v >= d); if (i < 0) i = r.dist.length - 1;
+    const t = r.result.track[i];
+    r.hover.setLatLng([t[0], t[1]]).addTo(map);
+    info.push(el("span", { style: `color:${r.color}` }, `Run ${r.n}: ${fmtLen(d)}${t[2] != null ? " · " + fmtEle(t[2]) : ""}`));
+  }
+  $("profileInfo").replaceChildren(...info);
+}
+function profileLeave() {
+  runs.forEach(r => r.hover.remove());
+  $("profileCursor")?.setAttribute("visibility", "hidden");
+  $("profileInfo").replaceChildren();
+}
+$("profileSvg").addEventListener("mousemove", profileHover);
+$("profileSvg").addEventListener("mouseleave", profileLeave);
+window.addEventListener("resize", () => { if (runs.length) drawProfile(); });
 
 $("form").addEventListener("submit", runBuild);
 $("form").addEventListener("change", save);
