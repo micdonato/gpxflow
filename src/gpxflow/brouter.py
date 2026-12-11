@@ -80,12 +80,19 @@ def parse(raw: bytes) -> Track:
         raise ServiceError(f"BRouter: unexpected response ({exc}): {raw[:200]!r}") from exc
     points = [(c[1], c[0]) for c in coords]
     elevations = [float(c[2]) if len(c) > 2 else None for c in coords]
-    ascend = props.get("filtered ascend")
+    raw_ascend = props.get("filtered ascend")
+    ascend = float(raw_ascend) if raw_ascend not in (None, "") else None
+    if ascend is not None and all(e is not None for e in elevations):
+        # Apps that read the GPX sum its climb themselves: write a profile whose sum is
+        # BRouter's filtered ascend, not the SRTM jitter (Dool loop: 868 m raw vs 570).
+        elevations = list(
+            geo.smooth_to_gain(points, [e for e in elevations if e is not None], ascend)
+        )
     return Track(
         points=points,
         elevations=elevations,
         length=geo.path_length(points),
-        ascend=float(ascend) if ascend not in (None, "") else None,
+        ascend=ascend,
         source="brouter",
     )
 

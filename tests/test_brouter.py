@@ -116,3 +116,22 @@ def test_render_falls_back_when_track_strays(config: Config, routes: dict[str, R
         track = brouter.render(client, routes["out-and-back"])
     assert track.source == "graph" and track.deviation > brouter.MAX_DEVIATION_M
     assert "strays" in track.warnings[0]
+
+
+def test_smooth_to_gain_removes_jitter_keeps_climb() -> None:
+    from gpxflow.geo import elevation_gain, smooth_to_gain
+
+    pts = [(37.0 + i * 0.0003, -122.0) for i in range(200)]  # ~33 m apart
+    climb = [100 + i for i in range(200)]  # 199 m steady climb
+    noisy = [e + (8 if i % 2 else -8) for i, e in enumerate(climb)]
+    out = smooth_to_gain(pts, noisy, 210)
+    assert elevation_gain(noisy, 0) > 1000
+    assert 190 <= elevation_gain(out, 0) <= 210
+    assert max(out) > 280 and min(out) < 115
+
+
+def test_smooth_to_gain_leaves_clean_profile() -> None:
+    from gpxflow.geo import smooth_to_gain
+
+    pts = [(37.0 + i * 0.0003, -122.0) for i in range(5)]
+    assert smooth_to_gain(pts, [1, 2, 3, 4, 5], 10) == [1, 2, 3, 4, 5]

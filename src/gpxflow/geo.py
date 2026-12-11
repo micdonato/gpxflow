@@ -112,3 +112,51 @@ def elevation_gain(elevations: Sequence[float | None], threshold: float = 5.0) -
         elif e < ref:
             ref = e
     return gain
+
+
+def moving_average(
+    points: Sequence[LatLon], values: Sequence[float], window_m: float
+) -> list[float]:
+    """Mean of the values within `window_m / 2` metres along the path of each point."""
+    cum = [0.0]
+    for a, b in itertools.pairwise(points):
+        cum.append(cum[-1] + haversine(a, b))
+    out: list[float] = []
+    lo = hi = 0
+    total = values[0]
+    for i in range(len(values)):
+        while hi + 1 < len(values) and cum[hi + 1] - cum[i] <= window_m / 2:
+            hi += 1
+            total += values[hi]
+        while cum[i] - cum[lo] > window_m / 2:
+            total -= values[lo]
+            lo += 1
+        out.append(total / (hi - lo + 1))
+    return out
+
+
+def smooth_to_gain(
+    points: Sequence[LatLon],
+    elevations: Sequence[float],
+    target_gain: float,
+    max_window_m: float = 1000.0,
+) -> list[float]:
+    """Smooth elevations along the path until their plain climb sum is no more than `target_gain`.
+
+    SRTM jitters 10-20 m from point to point; an app that sums the climb in a GPX counts
+    every wobble. The narrowest moving average that brings the sum down to the target
+    (BRouter's filtered ascend) keeps the profile's shape and its high and low points.
+    """
+    vals = list(elevations)
+    if len(vals) < 3 or elevation_gain(vals, 0.0) <= target_gain:
+        return vals
+    lo, hi = 0.0, max_window_m
+    best = moving_average(points, vals, hi)
+    for _ in range(12):
+        mid = (lo + hi) / 2
+        cand = moving_average(points, vals, mid)
+        if elevation_gain(cand, 0.0) <= target_gain:
+            hi, best = mid, cand
+        else:
+            lo = mid
+    return best

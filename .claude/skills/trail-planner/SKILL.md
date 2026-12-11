@@ -101,7 +101,7 @@ Search, in this order, and keep the **publication date** of everything you use:
   ±20 % gain). Report BRouter's filtered ascend too.
 - For loops: state which way the GPX runs. Direction is arbitrary (AllTrails doesn't say) unless
   segments were required: then it follows their order.
-- GPX path, and: "Import into Organic Maps: open the file on the phone, or share it to the app."
+- GPX path, and: "Import into your map app (Organic Maps, Goat Maps, …): open the file on the phone, or share it to the app."
 - Conditions, each item with **source and date**. Undated items go in a separate list marked
   "undated, not treated as current". If nothing recent turned up, say
   "nothing recent found (searched: …)" and name the searches.
