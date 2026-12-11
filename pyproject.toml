@@ -44,6 +44,9 @@ description = "Hiking routes from OpenStreetMap, as GPX"
 sources = ["src/gpxflow"]
 icon = "packaging/macos/build/gpxflow"  # .icns, made from icon-1024.png by build-mac.sh
 requires = ["httpx>=0.27", "gpxpy>=1.6", "networkx>=3.2", "rapidfuzz>=3.6", "pywebview>=5"]
+# pywebview needs proxy_tools, published only as source; Briefcase installs wheels only on macOS,
+# so build-mac.sh builds that one wheel here first.
+requirement_installer_args = ["--find-links", "./packaging/macos/build/wheels"]
 
 [tool.briefcase.app.gpxflow.macOS]
 min_os_version = "12.0"

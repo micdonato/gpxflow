@@ -32,6 +32,10 @@ iconutil -c icns "$set_" -o "$here/build/gpxflow.icns"
 
 briefcase() { uv tool run --python "$PYTHON" briefcase "$@"; }
 
+# pywebview needs proxy_tools, which is published only as source, and Briefcase installs only
+# wheels on macOS: build that one (pure Python) for it. pyproject points Briefcase here.
+uv tool run --python "$PYTHON" --from pip pip wheel -q --no-deps proxy_tools -w "$here/build/wheels"
+
 # Creates the app on the first run; later runs refresh the code, requirements and icon.
 briefcase build macOS --update --update-requirements --update-resources
 
