@@ -55,6 +55,16 @@ def test_given_values_are_kept(config: Config) -> None:
     assert not f.segment_names
 
 
+def test_a_place_to_pass_turns_an_out_and_back_there(config: Config) -> None:
+    # Clouds Rest: OSM's trail runs on past the summit to the valley; the hike turns at the top.
+    with _client(config) as client:
+        f, _ = guess.fill(
+            client, "Redwood Trail", VIEW, None, "out-and-back", None, turnaround=True
+        )
+    assert f.turnaround and not f.segment_names and not f.fit_length  # not walked end to end
+    assert f.length < 2 * f.trail_m
+
+
 def test_unknown_trail_says_move_the_map(config: Config) -> None:
     with _client(config, False) as client, pytest.raises(PlanError, match="Move the map"):
         guess.fill(client, "Half Dome Trail", VIEW, None, "auto", None)

@@ -60,6 +60,7 @@ class Filled:
     length: float | None = None
     trail_m: float = 0.0  # the matched trail's mapped length; the page formats it in its units
     fit_length: bool = False
+    turnaround: bool = False  # out and back to the last place to pass, not the trail's far end
     segment_names: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
@@ -266,6 +267,7 @@ def fill(
     route_type: str,
     length: float | None,
     start_side: str = "auto",
+    turnaround: bool = False,
 ) -> tuple[Filled, overpass.OsmData]:
     """Infer start, route type and length, whichever are missing; also return the network
     downloaded to do it, for the planner to route on."""
@@ -309,7 +311,14 @@ def fill(
                 else "Out and back: the trail doesn't close on itself."
             )
         route_type = out.route_type
-    if length is None:
+    if length is None and turnaround and route_type == "out-and-back":
+        # The places to pass say where to turn (Clouds Rest, not the end of Clouds Rest
+        # Trail in the valley). Some way along the trail: the planner's one candidate needs
+        # no better guess, and the page shows the length without a target.
+        out.length = 2 * APPROACH_DETOUR * trail.distance(start) + trail.length
+        out.turnaround = True
+        out.notes.append("Out and back: turns at the last place to pass.")
+    elif length is None:
         approach = 2 * APPROACH_DETOUR * trail.distance(start)
         out.length = approach + trail.length * (2 if route_type == "out-and-back" else 1)
         out.segment_names = trail.names

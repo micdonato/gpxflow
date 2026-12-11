@@ -161,6 +161,7 @@ def build(client: HttpClient, body: dict[str, Any]) -> dict[str, Any]:
             body["route_type"],
             _number(body, "length"),
             body.get("start_side") or "auto",
+            turnaround=bool(_names(body, "anchor_names")),
         )
         given = {
             "start": filled.start,
@@ -174,7 +175,9 @@ def build(client: HttpClient, body: dict[str, Any]) -> dict[str, Any]:
             body["segment_names"] = [*filled.segment_names, *extra]
             body["require_segments"] = True
             body["fit_length"] = body.get("fit_length") or filled.fit_length
-    result = run_build(client, request_from_json(body), data)
+    req = request_from_json(body)
+    req.length_guessed = bool(filled and filled.turnaround)
+    result = run_build(client, req, data)
     if filled:
         result["filled"] = asdict(filled)
     return result

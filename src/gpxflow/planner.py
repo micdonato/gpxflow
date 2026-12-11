@@ -38,6 +38,9 @@ class Request:
     route_type: str
     target_length: float
     target_gain: float | None = None
+    # The length is a stand-in (an out and back to a place to pass, no length given): rank
+    # by it, but don't report the route as missing it.
+    length_guessed: bool = False
     start_name: str | None = None
     end: LatLon | None = None
     vias: list[LatLon] = field(default_factory=list)
@@ -291,15 +294,14 @@ def plan(client: HttpClient, req: Request, data: OsmData | None = None) -> Plan:
         forced.score = graph.score(forced, req.target_length, req.route_type)
         routes = [forced]
     else:
+        turns = [a.node for a in anchors if a.node is not None]
+        asked = [a.node for a in anchors if a.node is not None and not a.implied]
+        if req.route_type == "out-and-back" and asked:
+            # Places to pass, in order; the walk turns at the last (a summit, say).
+            vias, turns = [*vias, *asked[:-1]], asked[-1:]
         routes = graph.rank(
             graph.candidates(
-                g,
-                start,
-                req.target_length,
-                req.route_type,
-                anchors=[a.node for a in anchors if a.node is not None],
-                vias=vias,
-                end=end,
+                g, start, req.target_length, req.route_type, anchors=turns, vias=vias, end=end
             )
         )
     if not routes:
@@ -307,6 +309,8 @@ def plan(client: HttpClient, req: Request, data: OsmData | None = None) -> Plan:
     route, track, notes = render(client, req, routes)
     warnings += notes + route.warnings + track.warnings
     result = validate(track, req.target_length, req.target_gain)
+    if req.length_guessed:
+        result.length.target = None
     if result.gain.actual is None and req.target_gain is not None:
         warnings.append("no elevation data: gain not validated")
     coverage = graph.segment_coverage(g, route, req.segment_names)

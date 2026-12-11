@@ -41,6 +41,10 @@
   textarea { resize: vertical; min-height: 54px; }
   .row { display: flex; gap: 8px; } .row > * { flex: 1; min-width: 0; }
   .hint { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  /* "?" by a label: click for what the field does. */
+  button.q { display: inline-block; width: 17px; height: 17px; padding: 0; margin-left: 5px; border-radius: 50%; font-size: 11px; line-height: 15px; font-weight: 600; color: var(--muted); vertical-align: 1px; }
+  button.q[aria-expanded="true"] { background: #1d5fbf; border-color: #1d5fbf; color: #fff; }
+  .hint-pop { font-size: 12px; font-weight: normal; color: var(--fg, #222); background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin: 4px 0 2px; }
   button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
   button:hover { border-color: #9aa4ab; }
   button.primary { background: #1d5fbf; border-color: #1d5fbf; color: #fff; font-weight: 600; width: 100%; padding: 9px; margin-top: 14px; }
@@ -126,7 +130,6 @@
       <div><label for="gain">Gain <span class="u-ele"></span></label><input id="gain" type="number" step="any" min="0"></div>
       <div><label for="maxEle">Max elev. <span class="u-ele"></span></label><input id="maxEle" type="number" step="any"></div>
     </div>
-    <div class="hint">Optional: to match the hike as another app or a guide gives it (AllTrails, say), copy its figures here. Left blank, it walks the whole trail as OpenStreetMap maps it.</div>
 
     <label for="segments">Named trails</label>
     <textarea id="segments" placeholder="one per line, e.g.&#10;Bootjack Trail&#10;Ben Johnson Trail"></textarea>
@@ -425,6 +428,30 @@ const WAIT_LINES = [
   "It's the last switchback I swear…",
   "Grobulating the snwitmmzells…",
 ];
+
+// What each field does, behind a "?" by its label. Kept short: one example beats a paragraph.
+const HINTS = {
+  name: "The trail's name, as the park or another app gives it. With the map on the park, that's enough: Run finds the trail in OpenStreetMap and walks it. Zoomed out on a big park, Run finds the trail by name and zooms to it.",
+  place: "Where the hike begins. Left empty, Run starts at the trailhead nearest the trail. To match another app's hike, set its trailhead: search a place and press Go, pick one from Trailheads in view, or click the map with Pick on map.",
+  type: "Auto reads Loop or Out and back from the name (\"… Loop\"); otherwise a trail that closes on itself is a loop, and one that doesn't is out and back. Point to point asks for a finish.",
+  length: "Optional, to match a hike as another app or a guide gives it (AllTrails, say): copy its length, gain and highest point. Run then picks the route whose length fits and checks the gain against yours. Left blank, it walks the whole trail as OpenStreetMap maps it.",
+  segments: "The trails the hike follows, in order, as its page names them. Run favours them; tick Walk every named trail to walk each one end to end.",
+  anchors: "Peaks, lakes or viewpoints to go through, in order. On an out and back, the last one is where you turn around. Example: in OpenStreetMap, Clouds Rest Trail runs from Tenaya Lake over the summit and down to the valley. Put Clouds Rest here and Run turns at the summit, as most hikes there do.",
+};
+
+function addHints() {
+  for (const [id, text] of Object.entries(HINTS)) {
+    const label = document.querySelector(`label[for="${id}"]`);
+    if (!label) continue;
+    // In a row of fields the hint goes under the whole row, not into one narrow column.
+    const after = label.closest(".row") || label;
+    const pop = el("div", { class: "hint-pop", hidden: "" }, text);
+    after.after(pop);
+    const q = el("button", { type: "button", class: "q", "aria-expanded": "false", title: "What's this?" }, "?");
+    q.onclick = e => { e.preventDefault(); pop.hidden = !pop.hidden; q.setAttribute("aria-expanded", String(!pop.hidden)); };
+    label.append(q);
+  }
+}
 
 // Zoomed out too far to search the trail network: find the trail's name with the place search,
 // in the view only. One spot (hits within 10 km of each other) → zoom there; several → ask.
@@ -806,6 +833,7 @@ $("units").addEventListener("change", () => {
   units = $("units").value; updateUnits(); save();
 });
 $("showNamed").addEventListener("change", e => runs.forEach(r => e.target.checked ? r.group.addLayer(r.named) : r.group.removeLayer(r.named)));
+addHints();
 const startHint = $("startName").textContent;
 restore();
 prefill(startHint);
