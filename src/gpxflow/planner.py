@@ -16,7 +16,7 @@ from gpxflow.http import HttpClient
 from gpxflow.match import parse_trail_name
 from gpxflow.overpass import OsmData
 from gpxflow.resolve import rank_pois
-from gpxflow.validate import Validation, validate
+from gpxflow.validate import LENGTH_TOLERANCE, Validation, validate
 
 ROUTE_TYPES = ("loop", "out-and-back", "point-to-point")
 NETWORK_RADIUS_FACTOR = 0.6  # of target length: a loop or O&B never strays further than L/2
@@ -233,6 +233,10 @@ def render(client: HttpClient, req: Request, routes: list[Route]) -> tuple[Route
     return routes[0], first, []
 
 
+def _length_ok(route: graph.Route, target: float) -> bool:
+    return abs(route.length - target) <= LENGTH_TOLERANCE * target
+
+
 def plan(client: HttpClient, req: Request, data: OsmData | None = None) -> Plan:
     if data is None:
         data = fetch_network(client, req)
@@ -261,8 +265,14 @@ def plan(client: HttpClient, req: Request, data: OsmData | None = None) -> Plan:
                 req.segment_names,
                 req.route_type,
                 end,
-                req.target_length if req.fit_length else None,
             )
+            # Fit the length only when the plain route misses it: fitting moves where the last
+            # trail is left, and can cut short the trail that walks home (Dool Trail and
+            # Johansen Road and Gazos Creek Road Loop came back along Johansen Road).
+            if req.fit_length and req.target_length and not _length_ok(forced, req.target_length):
+                forced = graph.required_route(
+                    g, start, req.segment_names, req.route_type, end, req.target_length
+                )
         except ValueError as e:
             raise PlanError(str(e)) from e
         forced.score = graph.score(forced, req.target_length, req.route_type)
