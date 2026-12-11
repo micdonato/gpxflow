@@ -243,11 +243,12 @@ function choice(label, detail, onclick) {
   return el("li", { onclick }, label, el("br"), el("small", {}, detail));
 }
 
-async function findPlace() {
+async function findPlace(next) {  // next: status once the map moves (a click passes an event)
+  if (typeof next !== "string") next = "Now press Trailheads in view, or click the map with Pick on map.";
   const q = $("place").value.trim(); if (!q) return;
   setStatus("Searching OpenStreetMap…");
   $("results").replaceChildren();
-  const go = p => { map.fitBounds([[p.bbox[0], p.bbox[1]], [p.bbox[2], p.bbox[3]]], { maxZoom: 15 }); $("results").replaceChildren(); setStatus("Now press Trailheads in view, or click the map with Pick on map."); };
+  const go = p => { map.fitBounds([[p.bbox[0], p.bbox[1]], [p.bbox[2], p.bbox[3]]], { maxZoom: 15 }); $("results").replaceChildren(); setStatus(next); };
   try {
     const params = new URLSearchParams({ q });
     if (map.getZoom() >= 8) params.set("near", `${map.getCenter().lat},${map.getCenter().lng}`);
@@ -558,6 +559,33 @@ function restore() {
   if (e && !$("endRow").hidden) setPoint("end", e);
 }
 
+// A link can carry a trail's options in its #fragment (gpxflow open, or Claude): fill, don't run.
+// Lengths and heights are metres; segment and anchor repeat, one per name.
+function prefill(startHint) {
+  const q = new URLSearchParams(location.hash.slice(1));
+  if (!q.get("name")) return;
+  history.replaceState(null, "", location.pathname);  // a reload keeps the user's edits
+  const num = k => q.get(k) ? +q.get(k) : null;
+  const pt = k => q.get(k) ? parseLatLon(q.get(k)) : null;
+  for (const [which, marker] of [["start", startMarker], ["end", endMarker]]) {
+    $(which).value = ""; if (marker) marker.remove();
+  }
+  startMarker = endMarker = null; startName = null; $("startName").textContent = startHint;
+  const start = pt("start"), place = q.get("place") || "";
+  loadOptions({
+    name: q.get("name"), start, start_name: q.get("start_name"),
+    route_type: q.get("type") || "auto", end: pt("end"),
+    length: num("length"), gain: num("gain"), max_ele: num("max_ele"),
+    segment_names: q.getAll("segment"), anchor_names: q.getAll("anchor"),
+    require_segments: q.get("require") === "1", fit_length: q.get("fit") === "1",
+  });
+  $("place").value = place; save();
+  const note = "Filled in from the link. Check it, then press Run.";
+  if (start) { map.setView(start, 13); setStatus(note); }
+  else if (place) findPlace(`${note} The map is on ${place}.`);
+  else setStatus(note);
+}
+
 // ---- elevation profile: every visible run with elevation, on one distance axis ----
 const SVGNS = "http://www.w3.org/2000/svg";
 function svg(tag, attrs) { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; }
@@ -655,7 +683,9 @@ $("units").addEventListener("change", () => {
   units = $("units").value; updateUnits(); save();
 });
 $("showNamed").addEventListener("change", e => runs.forEach(r => e.target.checked ? r.group.addLayer(r.named) : r.group.removeLayer(r.named)));
+const startHint = $("startName").textContent;
 restore();
+prefill(startHint);
 </script>
 </body>
 </html>

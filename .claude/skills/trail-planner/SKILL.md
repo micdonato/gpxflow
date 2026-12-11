@@ -1,6 +1,6 @@
 ---
 name: trail-planner
-description: Plan a hike from a natural-language request. Finds trails with the AllTrails MCP, rebuilds the route from OpenStreetMap with the gpxflow CLI, writes a GPX for Organic Maps, and gives a dated conditions brief. Use when the user asks for a hike, a trail, a GPX, or the current conditions on a trail.
+description: Plan a hike from a natural-language request. Finds trails with the AllTrails MCP, rebuilds the route from OpenStreetMap with the gpxflow CLI, writes a GPX for Organic Maps, and gives a dated conditions brief; or sets a trail up in gpxflow's map page for the user to run. Use when the user asks for a hike, a trail, a GPX, the current conditions on a trail, or to export / set up / open an AllTrails trail in gpxflow.
 ---
 
 # Trail planner
@@ -13,6 +13,25 @@ Setup, if the AllTrails tools are missing:
 `claude mcp add alltrails --transport http https://www.alltrails.com/mcp`
 
 Run the CLI as `gpxflow …` (installed) or `uv run gpxflow …` inside the repo.
+
+## Set it up in gpxflow (when asked to export, set up or open a trail there)
+
+The user runs it and adjusts it in the page; you don't build, write a GPX or brief conditions.
+1. Find the trail and its details as in step 1 (a named trail: confirm it's the right one if the
+   search returns several). Pull the segment names as in step 2.
+2. Open the page with the options filled in (metres; `route_type_enum` L = loop,
+   O = out-and-back, P = point-to-point):
+   ```sh
+   gpxflow open --name "<AllTrails name>" --area "<park>" --type loop \
+     --length <length_meters> --gain <elevation_gain_meters> --max-ele <elevation_max_meters> \
+     --segment-name "<trail>" ...
+   ```
+   It starts the page if it isn't running, opens the browser and prints the link. Give `--start`
+   and `--start-name` only for a trailhead AllTrails names that `resolve` finds cleanly (step 3);
+   otherwise the page starts at the trailhead nearest the trail. Don't pass `--require-segments`
+   or `--fit-length`: they are the user's to tick if a run strays.
+3. Tell the user, in one or two lines: the page is open with <trail>'s numbers, press Run, and
+   compare with AllTrails' map; if a run strays, tick **Walk every named trail**. Give the link.
 
 ## 1. Find the trail
 

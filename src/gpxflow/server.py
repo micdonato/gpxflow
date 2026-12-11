@@ -8,18 +8,24 @@ in its own window; `serve()` is the CLI's blocking version that opens the defaul
 from __future__ import annotations
 
 import errno
+import http.client
 import json
+import socket
+import subprocess
+import sys
 import threading
+import time
 import traceback
 import webbrowser
 from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
+from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
-from gpxflow import gpx, graph, guess, planner
+from gpxflow import __version__, gpx, graph, guess, planner
 from gpxflow.config import Config
 from gpxflow.http import HttpClient, ServiceError
 from gpxflow.match import parse_trail_name
@@ -231,6 +237,8 @@ class Handler(BaseHTTPRequestHandler):
             file, content_type = STATIC[url.path]
             body = resources.files("gpxflow").joinpath("web", file).read_bytes()
             return self._send(HTTPStatus.OK, body, content_type)
+        if url.path == "/api/ping":
+            return self._json(HTTPStatus.OK, {"app": "gpxflow", "version": __version__})
         if url.path == "/api/places":
             return self._places(parse_qs(url.query))
         if url.path == "/api/trailheads":
@@ -330,3 +338,73 @@ def serve(config: Config, port: int = DEFAULT_PORT, open_browser: bool = True) -
         pass
     finally:
         server.server_close()
+
+
+# ---- open: a link that fills the page with one trail's options ----
+
+
+def prefill_fragment(
+    name: str, *, place: str | None = None, start: tuple[float, float] | None = None,
+    start_name: str | None = None, route_type: str | None = None,
+    end: tuple[float, float] | None = None, length: float | None = None,
+    gain: float | None = None, max_ele: float | None = None,
+    segments: list[str] = (), anchors: list[str] = (),
+    require: bool = False, fit: bool = False,
+) -> str:  # fmt: skip
+    """The page's #fragment for these options (metres; the page converts to its units)."""
+    pairs: list[tuple[str, str]] = [("name", name)]
+    for key, value in (("place", place), ("start_name", start_name), ("type", route_type)):
+        if value:
+            pairs.append((key, value))
+    for key, point in (("start", start), ("end", end)):
+        if point:
+            pairs.append((key, f"{point[0]:.6f},{point[1]:.6f}"))
+    for key, metres in (("length", length), ("gain", gain), ("max_ele", max_ele)):
+        if metres is not None:
+            pairs.append((key, f"{metres:g}"))
+    pairs += [("segment", s) for s in segments] + [("anchor", a) for a in anchors]
+    pairs += [(key, "1") for key, on in (("require", require), ("fit", fit)) if on]
+    return urlencode(pairs)
+
+
+def running(port: int) -> bool:
+    """A gpxflow page answers on this port (not some other program)."""
+    conn = http.client.HTTPConnection(HOST, port, timeout=1)
+    try:
+        conn.request("GET", "/api/ping")
+        resp = conn.getresponse()
+        return resp.status == 200 and json.loads(resp.read()).get("app") == "gpxflow"
+    except (OSError, ValueError):
+        return False
+    finally:
+        conn.close()
+
+
+def _free_port(port: int) -> int:
+    with socket.socket() as sock:
+        try:
+            sock.bind((HOST, port))
+        except OSError:
+            sock.bind((HOST, 0))
+        return sock.getsockname()[1]
+
+
+def ensure_running(port: int = DEFAULT_PORT, config: Path | None = None, wait: float = 15) -> str:
+    """The URL of a gpxflow page: the one already on `port`, else a new one left running."""
+    if running(port):
+        return f"http://{HOST}:{port}/"
+    port = _free_port(port)
+    cmd = [sys.executable, "-m", "gpxflow.cli"]
+    if config:
+        cmd += ["--config", str(config)]
+    subprocess.Popen(
+        [*cmd, "serve", "--no-browser", "--port", str(port)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True,  # outlives this command and its terminal
+    )  # fmt: skip
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        if running(port):
+            return f"http://{HOST}:{port}/"
+        time.sleep(0.2)
+    raise RuntimeError(f"gpxflow serve did not start on port {port}")

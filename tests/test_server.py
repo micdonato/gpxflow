@@ -180,3 +180,47 @@ def test_a_name_listing_several_trails_needs_the_alltrails_length() -> None:
             "route_type": "auto", "view": [37.16, -122.24, 37.185, -122.2]}  # fmt: skip
     with pytest.raises(server.BadRequest, match="length"):
         server.build(None, body)  # type: ignore[arg-type]  # refused before any call
+
+
+def test_prefill_fragment_carries_the_options_in_metres() -> None:
+    from urllib.parse import parse_qs
+
+    frag = server.prefill_fragment(
+        "Dool Trail, Johansen Road and Gazos Creek Road Loop", place="Big Basin",
+        route_type="loop", length=18396.0, gain=570.0, start=(37.1, -122.2),
+        segments=["Dool Trail", "Johansen Road"], require=True,
+    )  # fmt: skip
+    q = parse_qs(frag)
+    assert q["name"] == ["Dool Trail, Johansen Road and Gazos Creek Road Loop"]
+    assert q["length"] == ["18396"] and q["gain"] == ["570"] and q["type"] == ["loop"]
+    assert q["start"] == ["37.100000,-122.200000"] and q["place"] == ["Big Basin"]
+    assert q["segment"] == ["Dool Trail", "Johansen Road"]
+    assert q["require"] == ["1"] and "fit" not in q and "max_ele" not in q
+
+
+def test_open_reuses_a_running_page(
+    srv: server.GpxflowServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_spawn(*args: object, **kwargs: object) -> None:
+        raise AssertionError("started a second server")
+
+    monkeypatch.setattr(server.subprocess, "Popen", no_spawn)
+    port = srv.server_address[1]
+    assert server.running(port)
+    assert server.ensure_running(port) == f"http://{server.HOST}:{port}/"
+
+
+def test_running_is_false_where_nothing_listens(srv: server.GpxflowServer) -> None:
+    assert not server.running(server._free_port(0))
+
+
+def test_open_prints_the_filled_link(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    from gpxflow import cli
+
+    monkeypatch.setattr(server, "ensure_running", lambda port, config: "http://127.0.0.1:9/")
+    args = ["open", "--name", "Redwood Trail", "--area", "Big Basin", "--length", "1046",
+            "--type", "loop", "--no-browser"]  # fmt: skip
+    assert cli.main(args) == 0
+    assert capsys.readouterr().out.strip() == (
+        "http://127.0.0.1:9/#name=Redwood+Trail&place=Big+Basin&type=loop&length=1046"
+    )

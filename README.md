@@ -61,6 +61,10 @@ layers for geojson.io), `--no-brouter` (graph geometry, no elevation).
 gpxflow serve            # opens http://127.0.0.1:8765/
 ```
 
+`gpxflow open --name "<trail>" --area "<park>" --length <m> --gain <m> --type loop` opens the
+same page with those options filled in (starting it if needed); press Run. The link it prints
+carries the options, so Claude, or anything else, can hand a trail to the page.
+
 A form for the same options. The trail name and a map on the park are enough: Run finds the
 trail in OSM, starts at the trailhead nearest it and walks all of it. If AllTrails names an
 easy-to-find trailhead, set Start to it instead (place search, **Trailheads in view**, or a map click). A name that lists several

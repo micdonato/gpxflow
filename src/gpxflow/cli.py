@@ -80,7 +80,45 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("serve", help="open a local web page to run and compare builds")
     s.add_argument("--port", type=int, default=8765, help="local port (busy: any free one)")
     s.add_argument("--no-browser", action="store_true", help="don't open the browser")
+    o = sub.add_parser("open", help="open the page with a trail's options filled in (no run)")
+    o.add_argument("--name", required=True, help="trail name (AllTrails)")
+    o.add_argument("--area", help="park or place: the page moves its map there")
+    o.add_argument("--start", type=latlon, metavar="LAT,LON")
+    o.add_argument("--start-name", help="trailhead name")
+    o.add_argument("--type", dest="route_type", choices=("auto", *planner.ROUTE_TYPES))
+    o.add_argument("--length", type=float, help="AllTrails length, metres")
+    o.add_argument("--gain", type=float, help="AllTrails elevation gain, metres")
+    o.add_argument("--max-ele", type=float, help="AllTrails max elevation, metres")
+    o.add_argument("--end", type=latlon, metavar="LAT,LON", help="point-to-point only")
+    o.add_argument("--segment-name", action="append", default=[], help="named trail (repeat)")
+    o.add_argument("--anchor-name", action="append", default=[], help="POI name to pass through")
+    o.add_argument("--require-segments", action="store_true", help="tick Walk every named trail")
+    o.add_argument("--fit-length", action="store_true", help="tick Fit the length")
+    o.add_argument("--port", type=int, default=8765, help="page port; started if not running")
+    o.add_argument("--no-browser", action="store_true", help="print the link only")
     return parser
+
+
+def cmd_open(args: argparse.Namespace) -> int:
+    from gpxflow import server
+
+    fragment = server.prefill_fragment(
+        args.name, place=args.area, start=args.start, start_name=args.start_name,
+        route_type=args.route_type, end=args.end, length=args.length, gain=args.gain,
+        max_ele=args.max_ele, segments=args.segment_name, anchors=args.anchor_name,
+        require=args.require_segments, fit=args.fit_length,
+    )  # fmt: skip
+    try:
+        url = f"{server.ensure_running(args.port, args.config)}#{fragment}"
+    except RuntimeError as exc:
+        print(f"gpxflow: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    print(url)
+    if not args.no_browser:
+        import webbrowser
+
+        webbrowser.open(url)
+    return 0
 
 
 def cmd_resolve(args: argparse.Namespace, client: HttpClient) -> int:
@@ -185,6 +223,8 @@ def main(argv: list[str] | None = None) -> int:
 
         server.serve(load_config(args.config), args.port, open_browser=not args.no_browser)
         return 0
+    if args.command == "open":
+        return cmd_open(args)
     try:
         with HttpClient(load_config(args.config)) as client:
             if args.command == "resolve":
