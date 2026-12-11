@@ -5,29 +5,32 @@ the track and elevation. Works with [Organic Maps](https://organicmaps.app/) or 
 imports GPX.
 
 The trail name and the park are enough. Length, gain and named trails are optional: give them
-to match a hike as another app or a guidebook describes it.
+to match a hike as another app or a guidebook describes it. That way `gpxflow` can try to match its results as close as possible to the reference.
 
-**Alpha:** some routes still come out wrong. See [Report a miss](#report-a-miss).
+**This package is still in Alpha:** some routes still come out wrong. See [Report a miss](#report-a-miss). During initial testing about half of the trails needed some adjustment, and I will try to fix all those that come through reporting.
 
 ## Install
 
 The easiest way is the [Mac app](#mac-app): a map in its own window, where you name a trail,
 press Run and save the GPX. No terminal, nothing else to install.
 
-To have Claude plan hikes for you, install the [Claude Code plugin](#claude-code-plugin). It
-needs Claude Code and uv; on a Mac, Homebrew installs uv.
+Windows and Linux versions are in the works and they should not take too much time.
 
-Lastly, you can [install from source](#from-source) and use the command line or the map page
-in your browser, on any OS.
+To have Claude plan hikes for you, install the [Claude Code plugin](#claude-code-plugin). It
+needs Claude Code and `uv`; on a Mac, Homebrew installs `uv`.
+
+Lastly, you can [install from source](#from-source).
+
+That way you can use the command line or the map page opened by the app in your browser, on any OS.
 
 ## Mac app
 
-Download `gpxflow-<version>.dmg` from
+Download the latest DMG file from
 [Releases](https://github.com/micdonato/gpxflow/releases), open it and drag gpxflow to
 Applications.
 
-Find the area first: search the park under **Start** and press **Go**, or zoom the map in on it.
-Then type the trail name and press **Run**. Run looks for the trail in what the map shows, so
+Find the area first: search under **Start** and press **Go**, or zoom the map in on it. That makes the trail search much faster.
+Then type the trail name and press **Run**. `GPXFlow` looks for the trail in what the map shows, so
 the closer the zoom, the faster it runs. Zoomed out on a big park (Yosemite, say), Run finds
 the trail by name and zooms to it; if the name is in more than one place, it asks
 which. Each run gets a line with its length and gain, a **Reverse** button and a GPX download,
@@ -54,9 +57,9 @@ Ask for a hike: "a 10 km loop near Fremont with a summit". The `trail-planner` s
 trails with the AllTrails connector (installed with the plugin), lists candidates, builds the
 one you pick and writes the GPX. "Set up Mission Peak in gpxflow" fills the map page instead.
 
-The plugin runs its own copy of gpxflow. It does not talk to the Mac app: the map page opens
+The plugin runs its own copy of gpxflow. It does not talk to the Mac app **yet**: the map page opens
 in a browser tab, using the app's server if the app is running. Handing a trail to the app
-window is planned, after alpha.
+window directly is planned after alpha.
 
 ## From source
 
@@ -125,9 +128,7 @@ that.
 ## Slow runs
 
 Zoom in on the park before pressing Run: Run downloads the trails in the map view, so a
-smaller view is a smaller download. Most of the wait is Overpass, the shared OpenStreetMap query service: 30–80 s a call, sometimes
-"at capacity" (retry after ~20 s). Repeat runs on the same trail reuse the download. Have your
-own Overpass? Set `overpass_url`.
+smaller view is a smaller download. Most of the wait is Overpass, the shared OpenStreetMap query service: 30–80 s a call, sometimes "at capacity" (retry after ~20 s). Repeat runs on the same trail reuse the download. Have your own Overpass? Set `overpass_url`.
 
 ## Configuration
 
