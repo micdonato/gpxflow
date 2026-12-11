@@ -20,7 +20,9 @@ Run the CLI as `gpxflow …` (installed) or `uv run gpxflow …` inside the repo
 - Convert units before calling AllTrails: 1 mi = 1609.34 m, 1 ft = 0.3048 m.
 - `search_trails_by_name` when a trail is named; `find_trails_near_location` or
   `find_trails_within_bounds` otherwise. Show up to five candidates (name, park, length, gain,
-  route type) and let the user pick unless one is clearly what they asked for.
+  route type), best fit first, and let the user pick. Skip the list only when the user named
+  the trail and the search returns that one trail; a close fit to a described hike (place,
+  length, shape) is still a list.
 - `get_trail_details` on the pick. Keep: name, park, `length_meters`, `elevation_gain_meters`,
   `elevation_max_meters`, `route_type_enum` (L = loop, O = out-and-back, P = point-to-point),
   and the description / getting-there / tips text.
