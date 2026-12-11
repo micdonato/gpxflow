@@ -21,6 +21,11 @@
   #profileInfo span { margin-right: 12px; font-variant-numeric: tabular-nums; }
   #panel { position: absolute; top: 10px; right: 10px; width: 330px; max-height: calc(100% - 40px - var(--profile-h, 0px)); overflow-y: auto; z-index: 1000; background: rgba(246,247,248,.96); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px 6px; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
   #panel h2 { margin-top: 8px; }
+  #panel h2 button { all: unset; cursor: pointer; display: flex; width: 100%; justify-content: space-between; }
+  #panel h2 button::after { content: "▾"; }
+  #panel.collapsed { width: auto; min-width: 120px; }
+  #panel.collapsed h2 button::after { content: "▸"; margin-left: 12px; }
+  #panel.collapsed > :not(h2) { display: none !important; }
   #panel:not(.has-runs) .when-runs { display: none; }
   h1 { font-size: 17px; margin: 0 0 12px; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 20px 0 8px; }
@@ -120,7 +125,7 @@
   <div id="map"></div>
   <div id="profile" hidden><svg id="profileSvg"></svg><div id="profileInfo"></div></div>
   <section id="panel">
-    <h2>Runs</h2>
+    <h2><button type="button" id="togglePanel" aria-expanded="true">Runs <span id="runCount"></span></button></h2>
     <label class="check when-runs"><input type="checkbox" id="showNamed" checked> <span>Highlight named trails</span></label>
     <div id="runs"><p class="empty">Each run adds a line to the map, so you can compare option sets against AllTrails' map.</p></div>
   </section>
@@ -143,6 +148,13 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
 let startName = null, picking = null, startMarker = null, endMarker = null;
 const heads = L.layerGroup();
 const runs = [];
+function togglePanel() {
+  const collapsed = $("panel").classList.toggle("collapsed");
+  $("togglePanel").setAttribute("aria-expanded", String(!collapsed));
+  FIT.paddingBottomRight[0] = collapsed ? 160 : 370;
+  localStorage.setItem("gpxflow.panelCollapsed", collapsed ? "1" : "");
+}
+function countRuns() { $("runCount").textContent = runs.length ? `(${runs.length})` : ""; }
 
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -414,6 +426,7 @@ function addRun(opts, result) {
   run.node.style.setProperty("--c", color);
   runs.push(run);
   if (runs.length === 1) { $("runs").replaceChildren(); $("panel").classList.add("has-runs"); }
+  countRuns();
   $("runs").prepend(run.node);
   renderRun(run);
   drawProfile();
@@ -477,6 +490,7 @@ function removeRun(run) {
   run.group.remove(); run.node.remove(); run.hover.remove();
   runs.splice(runs.indexOf(run), 1);
   if (!runs.length) $("panel").classList.remove("has-runs");
+  countRuns();
   drawProfile();
 }
 function download(run) {
@@ -597,6 +611,8 @@ window.addEventListener("resize", () => { if (runs.length) drawProfile(); });
 
 $("form").addEventListener("submit", runBuild);
 $("form").addEventListener("change", save);
+$("togglePanel").addEventListener("click", togglePanel);
+if (localStorage.getItem("gpxflow.panelCollapsed")) togglePanel();
 $("findPlace").addEventListener("click", findPlace);
 $("place").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); findPlace(); } });
 $("findHeads").addEventListener("click", findHeads);
