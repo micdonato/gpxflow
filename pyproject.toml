@@ -18,6 +18,9 @@ classifiers = [
     "Topic :: Scientific/Engineering :: GIS",
 ]
 
+[project.optional-dependencies]
+app = ["pywebview>=5"]  # the desktop window (python -m gpxflow); the CLI doesn't need it
+
 [project.scripts]
 gpxflow = "gpxflow.cli:main"
 
@@ -27,6 +30,23 @@ dev = ["pytest>=8", "ruff>=0.6"]
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+# The Mac app: `packaging/macos/build-mac.sh` on a Mac (Briefcase: build, sign, notarize, .dmg).
+[tool.briefcase]
+project_name = "gpxflow"
+bundle = "io.github.micdonato"
+url = "https://github.com/micdonato/gpxflow"
+author = "micdonato"
+
+[tool.briefcase.app.gpxflow]
+formal_name = "gpxflow"
+description = "Hiking routes from OpenStreetMap, as GPX"
+sources = ["src/gpxflow"]
+icon = "packaging/macos/build/gpxflow"  # .icns, made from icon-1024.png by build-mac.sh
+requires = ["httpx>=0.27", "gpxpy>=1.6", "networkx>=3.2", "rapidfuzz>=3.6", "pywebview>=5"]
+
+[tool.briefcase.app.gpxflow.macOS]
+min_os_version = "12.0"
 
 [tool.ruff]
 line-length = 100

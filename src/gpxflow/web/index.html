@@ -528,10 +528,26 @@ function removeRun(run) {
   countRuns();
   drawProfile();
 }
-function download(run) {
-  const url = URL.createObjectURL(new Blob([run.reversed ? run.result.gpx_reversed : run.result.gpx], { type: "application/gpx+xml" }));
+// In the desktop app (pywebview) a GPX goes through a native Save dialog, and outside links
+// open in the user's browser instead of replacing the page.
+const desktop = () => window.pywebview?.api;
+function openExternal(url) { if (desktop()) desktop().open_url(url); else window.open(url, "_blank", "noopener"); }
+document.addEventListener("click", ev => {
+  const a = ev.target.closest?.("a[href]");
+  if (!desktop() || !a || a.hasAttribute("download") || new URL(a.href, location.href).origin === location.origin) return;
+  ev.preventDefault(); desktop().open_url(a.href);
+});
+async function download(run) {
+  const text = run.reversed ? run.result.gpx_reversed : run.result.gpx;
   const suffix = (runs.length > 1 ? `-run${run.n}` : "") + (run.reversed ? "-reversed" : "");
-  el("a", { href: url, download: run.result.filename.replace(/\.gpx$/, `${suffix}.gpx`) }).click();
+  const name = run.result.filename.replace(/\.gpx$/, `${suffix}.gpx`);
+  if (desktop()) {
+    try { const saved = await desktop().save_gpx(name, text); if (saved) setStatus(`Saved ${saved}`); }
+    catch (e) { setStatus(`Couldn't save the GPX: ${e.message || e}`, true); }
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: "application/gpx+xml" }));
+  el("a", { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
@@ -588,7 +604,7 @@ function reportMiss(run) {
   const most = (run.result.filled?.notes.length || 0) + run.result.summary.warnings.length;
   let cut = 0, url = link(reportBody(run));
   while (url.length > 8000 && cut < most) url = link(reportBody(run, ++cut));
-  window.open(url, "_blank", "noopener");
+  openExternal(url);
 }
 
 function loadOptions(o) {

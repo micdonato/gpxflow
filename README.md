@@ -84,6 +84,20 @@ elevation profile under the map and the GPX), so you can compare option sets
 side by side with the hike's own map in another tab. It listens on this computer only
 (`--port N`, `--no-browser`).
 
+### As a Mac app
+
+The same page in a window of its own, for people who don't use a terminal: a GPX gets a
+Save dialog, and outside links open in your browser. On any computer with Python,
+`uv run --extra app python -m gpxflow` opens it. To build the signed, notarized `.dmg` (on a
+Mac, with Xcode's Command Line Tools and [uv](https://docs.astral.sh/uv/)):
+
+```sh
+packaging/macos/build-mac.sh run   # build and open it, unsigned, to try it
+packaging/macos/build-mac.sh       # sign with your Developer ID, notarize: dist/gpxflow-<version>.dmg
+```
+
+The script says what's missing (the Developer ID certificate, say) and how to get it.
+
 ### When a run takes the wrong way
 
 gpxflow is an alpha: some routes still come out wrong. When one does, press **Report a miss** on
