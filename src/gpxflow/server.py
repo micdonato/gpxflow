@@ -144,6 +144,8 @@ def build(client: HttpClient, body: dict[str, Any]) -> dict[str, Any]:
             raise BadRequest("name is required")
         if body.get("route_type") not in (*planner.ROUTE_TYPES, "auto"):
             raise BadRequest(f"route_type: one of auto, {', '.join(planner.ROUTE_TYPES)}")
+        if (body.get("start_side") or "auto") not in guess.START_SIDES:
+            raise BadRequest(f"start_side: one of {', '.join(guess.START_SIDES)}")
         if not body.get("view"):
             raise BadRequest("Move the map to the park, or set the start.")
         if _number(body, "length") is None and len(parse_trail_name(name).parts) > 1:
@@ -158,6 +160,7 @@ def build(client: HttpClient, body: dict[str, Any]) -> dict[str, Any]:
             _latlon(body["start"], "start") if body.get("start") else None,
             body["route_type"],
             _number(body, "length"),
+            body.get("start_side") or "auto",
         )
         given = {
             "start": filled.start,
@@ -349,11 +352,14 @@ def prefill_fragment(
     end: tuple[float, float] | None = None, length: float | None = None,
     gain: float | None = None, max_ele: float | None = None,
     segments: list[str] = (), anchors: list[str] = (),
-    require: bool = False, fit: bool = False,
+    require: bool = False, fit: bool = False, start_side: str | None = None,
 ) -> str:  # fmt: skip
     """The page's #fragment for these options (metres; the page converts to its units)."""
     pairs: list[tuple[str, str]] = [("name", name)]
-    for key, value in (("place", place), ("start_name", start_name), ("type", route_type)):
+    for key, value in (
+        ("place", place), ("start_name", start_name), ("type", route_type),
+        ("start_side", start_side),
+    ):  # fmt: skip
         if value:
             pairs.append((key, value))
     for key, point in (("start", start), ("end", end)):

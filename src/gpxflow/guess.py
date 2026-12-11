@@ -11,12 +11,14 @@ start and the paths the planner routes on.
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 import networkx as nx
 
-from gpxflow import nominatim, overpass
+from gpxflow import graph, nominatim, overpass
 from gpxflow.geo import LatLon, haversine, path_length, point_line_distance
 from gpxflow.http import HttpClient
 from gpxflow.match import MATCH_THRESHOLD, parse_trail_name, significant, similarity
@@ -26,6 +28,9 @@ from gpxflow.resolve import _start_kind
 TIE = 5.0  # names scoring within this of the best are the same trail split in OSM
 TRAILHEAD_REACH_M = 1000  # beyond this the start goes on the trail itself
 APPROACH_DETOUR = 1.3  # walked approach over straight-line distance
+# "X via Y" names: start on Y nearest X ("via"), at the start nearest X ("first"), or, with a
+# length, whichever's walk to X and back is nearer AllTrails' length ("auto").
+START_SIDES = ("auto", "via", "first")
 SAME_PLACE_M = 3000  # Nominatim hits this close together are one trail
 
 
@@ -105,6 +110,88 @@ def lead(trail: Trail, name: str) -> Trail:
     return Trail(names, ways, False, sum(path_length(w.geometry) for w in ways))
 
 
+def pieces(name: str, ways: Iterable[overpass.Way]) -> list[overpass.Way]:
+    """The ways carrying this name (split pieces score alike), or none."""
+    ways = [w for w in ways if w.name]
+    scores = {n: similarity(name, n) for n in {w.name for w in ways}}
+    best = max(scores.values(), default=0.0)
+    if best < MATCH_THRESHOLD:
+        return []
+    return [w for w in ways if scores[w.name] >= best - TIE]
+
+
+def _away(p: LatLon, ways: list[overpass.Way]) -> float:
+    return min(point_line_distance(p, w.geometry) for w in ways)
+
+
+def closed_notes(name: str, data: overpass.OsmData) -> list[str]:
+    """A trail the name lists that OSM maps only as closed is routed without."""
+    return [
+        f"{n} is closed in OpenStreetMap (no access): routed without it."
+        for n in parse_trail_name(name).all_names
+        if not pieces(n, data.ways.values()) and pieces(n, data.closed.values())
+    ]
+
+
+def _walk_to(data: overpass.OsmData, start: LatLon, target: list[overpass.Way]) -> float:
+    """Metres walked from start to the middle of target on open ways (inf: no way there)."""
+    g = graph.build_graph(data, [])
+    if g.number_of_nodes() == 0:
+        return math.inf
+    pts = [q for w in target for q in w.geometry]
+    mid = (sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts))
+    goal = min(pts, key=lambda q: haversine(q, mid))
+    try:
+        return nx.shortest_path_length(
+            g, graph.snap(g, start)[0], graph.snap(g, goal)[0], weight="length"
+        )
+    except nx.NetworkXNoPath:
+        return math.inf
+
+
+def via_start(
+    data: overpass.OsmData, name: str, side: str, length: float | None
+) -> tuple[tuple[LatLon, str], str] | None:
+    """For an 'X via Y' name: the start and a note saying why, or None to start as usual."""
+    hints = parse_trail_name(name)
+    if not (hints.parts and hints.vias):
+        return None
+    x, y = hints.parts[0], hints.vias[0]
+    x_ways = pieces(x, data.ways.values()) or pieces(x, data.closed.values())
+    y_ways = pieces(y, data.ways.values())
+    if not x_ways or not y_ways:
+        return None
+    heads = start_points(data)
+    on_y = [h for h in heads if _away(h.latlon, y_ways) <= TRAILHEAD_REACH_M]
+    near_x = [h for h in heads if _away(h.latlon, x_ways) <= TRAILHEAD_REACH_M]
+    found = {
+        "via": min(on_y, key=lambda h: _away(h.latlon, x_ways), default=None),
+        "first": min(near_x, key=lambda h: _away(h.latlon, x_ways), default=None),
+    }
+    why = {"via": f"on {y}, nearest {x}", "first": f"the nearest start to {x}"}
+    options = {k: h for k, h in found.items() if h is not None}
+    if not options:
+        return None
+    if side in options:
+        pick, how = side, "as asked"
+    elif side == "auto" and length and len(options) == 2 and found["via"] is not found["first"]:
+        walk = {k: 2 * _walk_to(data, h.latlon, x_ways) for k, h in options.items()}
+        pick = min(walk, key=lambda k: abs(walk[k] - length))
+        how = f"there and back is nearer AllTrails' length ({walk[pick] / 1000:.1f} km)"
+    else:
+        pick = "via" if "via" in options else "first"
+        missing = {"via": f"no start on {y}", "first": f"no start within 1 km of {x}"}
+        if len(options) == 1:
+            how = missing["first" if pick == "via" else "via"]
+        elif found["via"] is found["first"]:
+            how = "both readings agree"
+        else:
+            how = "no AllTrails length to choose by"
+    head = options[pick]
+    label = head.name or _start_kind(head)
+    return (head.latlon, label), f"Start: {label}, {why[pick]} ({how})."
+
+
 def _no_trail(name: str) -> PlanError:
     return PlanError(
         f"No trail called {name!r} on the map. Move the map to it or zoom out so it is on "
@@ -178,6 +265,7 @@ def fill(
     start: LatLon | None,
     route_type: str,
     length: float | None,
+    start_side: str = "auto",
 ) -> tuple[Filled, overpass.OsmData]:
     """Infer start, route type and length, whichever are missing; also return the network
     downloaded to do it, for the planner to route on."""
@@ -191,6 +279,11 @@ def fill(
         raise _no_trail(name)
     out = Filled(trail_m=trail.length)
     out.notes.append(f"Trail: {' + '.join(trail.names)} in OSM.")
+    out.notes += closed_notes(name, data)
+    if start is None and (picked := via_start(data, name, start_side, length)):
+        (out.start, out.start_name), note = picked
+        out.notes.append(note)
+        start = out.start
     if start is None:
         first = lead(trail, name)
         heads = sorted(start_points(data), key=lambda p: first.distance(p.latlon))

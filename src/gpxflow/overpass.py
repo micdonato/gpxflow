@@ -93,6 +93,7 @@ class OsmData:
     ways: dict[int, Way] = field(default_factory=dict)
     relations: dict[int, Relation] = field(default_factory=dict)
     pois: list[Poi] = field(default_factory=list)
+    closed: dict[int, Way] = field(default_factory=dict)  # named, not walkable: never routed
 
 
 def _highway_regex(include_roads: bool) -> str:
@@ -194,10 +195,11 @@ def parse(payload: dict[str, Any]) -> OsmData:
             if lat is not None and lon is not None and tags:
                 data.pois.append(Poi(etype, el["id"], lat, lon, tags))
         elif etype == "way" and "geometry" in el:
-            if not is_walkable(tags):
-                continue
             geom = [(p["lat"], p["lon"]) for p in el["geometry"] if p]
-            data.ways[el["id"]] = Way(el["id"], el["nodes"], geom, tags)
+            if is_walkable(tags):
+                data.ways[el["id"]] = Way(el["id"], el["nodes"], geom, tags)
+            elif tags.get("name"):  # kept to say where a closed trail is, and that it's closed
+                data.closed[el["id"]] = Way(el["id"], el["nodes"], geom, tags)
         elif etype == "relation":
             way_ids = [m["ref"] for m in el.get("members", []) if m["type"] == "way"]
             data.relations[el["id"]] = Relation(el["id"], way_ids, tags)

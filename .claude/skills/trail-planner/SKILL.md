@@ -26,7 +26,9 @@ The user runs it and adjusts it in the page; you don't build, write a GPX or bri
      --length <length_meters> --gain <elevation_gain_meters> --max-ele <elevation_max_meters> \
      --segment-name "<trail>" ...
    ```
-   It starts the page if it isn't running, opens the browser and prints the link. Give `--start`
+   It starts the page if it isn't running, opens the browser and prints the link. If it says it
+   couldn't open a browser (a shell without the desktop's display, common on Linux), the page
+   is still running: say so plainly and give the link to click. Give `--start`
    and `--start-name` only for a trailhead AllTrails names that `resolve` finds cleanly (step 3);
    otherwise the page starts at the trailhead nearest the trail. Don't pass `--require-segments`
    or `--fit-length`: they are the user's to tick if a run strays.
@@ -64,6 +66,13 @@ nearest the first trail the AllTrails name lists (names list trails in walking o
 same as serve's blank Start. Use that by default. Give `--start` only when the trailhead is
 easy to find: the name or getting-there text names it and `resolve` returns it as a clear
 top candidate. If `resolve` can't find it, don't guess coordinates: fall back to `--area`.
+
+For "X via Y" names (`Berry Creek Falls Trail via Skyline to the Sea Trail`) the start reads
+the name one of two ways: on Y nearest X, or nearest X itself. `--start-side auto` (default)
+keeps the one whose walk to X and back is nearer `--length`; the JSON `notes` say which and
+why. If the user says AllTrails starts elsewhere, rerun with `--start-side via` or `first`.
+Notes also say when a named trail is closed in OSM (`access=no`): tell the user; gpxflow won't
+route on it, and an anchor behind closed trails is dropped with a warning saying so.
 
 ```
 gpxflow resolve "<trailhead>" --area "<park>" --kind trailhead --json

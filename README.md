@@ -51,7 +51,8 @@ summit waypoints import as a bookmark list.
 `--require-segments` (route through every segment name, end to end, in the order given),
 `--fit-length` (with `--require-segments`, loop or point-to-point: leave the last named trail
 where the route's length best matches `--length`, instead of at its point nearest the finish),
-`--reverse` (walk it the other way: same route, GPX flipped; deltas still use AllTrails'
+`--start-side auto|via|first` (without `--start`, for "X via Y" names: start on Y nearest X,
+nearest X, or whichever fits `--length`; default auto), `--reverse` (walk it the other way: same route, GPX flipped; deltas still use AllTrails'
 direction), `--json` (machine-readable summary), `--strict` (exit 2 if length misses ±10 % or gain ±20 %), `--debug DIR` (GeoJSON
 layers for geojson.io), `--no-brouter` (graph geometry, no elevation).
 

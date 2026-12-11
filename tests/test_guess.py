@@ -100,3 +100,71 @@ def test_the_name_says_the_route_type(name: str, said: str | None) -> None:
     from gpxflow.match import parse_trail_name
 
     assert parse_trail_name(name).route_type == said
+
+
+def _via_park(falls_closed: bool = False) -> overpass.OsmData:
+    """Ridge Trail runs 9 km east; Falls Trail leaves it 1 km from its west end, north.
+    West and East trailheads sit on Ridge Trail; Upper sits near Falls Trail's top only."""
+    ridge = [(37.0, -122.0 + 0.01 * i) for i in range(11)]
+    falls = [(37.0 + 0.004 * i, -121.99) for i in range(6)]
+    data = overpass.OsmData()
+    data.ways[1] = overpass.Way(
+        1, list(range(1, 12)), ridge, {"highway": "path", "name": "Ridge Trail"}
+    )
+    tags = {"highway": "path", "name": "Falls Trail"}
+    falls_way = overpass.Way(2, [2, 21, 22, 23, 24, 25], falls, tags)
+    (data.closed if falls_closed else data.ways)[2] = falls_way
+    for i, (name, lat, lon) in enumerate(
+        [("West", 37.0005, -122.0), ("East", 37.0005, -121.9), ("Upper", 37.02, -121.985)]
+    ):
+        data.pois.append(
+            overpass.Poi("node", 100 + i, lat, lon, {"highway": "trailhead", "name": name})
+        )
+    return data
+
+
+@pytest.mark.parametrize(
+    ("side", "length", "start"),
+    [("via", None, "West"), ("first", None, "Upper"), ("auto", None, "West"),
+     ("auto", 4000, "West"), ("auto", 2000, "Upper")],
+)  # fmt: skip
+def test_x_via_y_start(side: str, length: float | None, start: str) -> None:
+    (_, name), note = guess.via_start(_via_park(), "Falls Trail via Ridge Trail", side, length)
+    assert name == start and note.startswith(f"Start: {start}, ")
+
+
+def test_via_start_finds_a_closed_trail_and_says_it_is_closed() -> None:
+    data = _via_park(falls_closed=True)
+    (_, name), _ = guess.via_start(data, "Falls Trail via Ridge Trail", "via", None)
+    assert name == "West"
+    assert guess.closed_notes("Falls Trail via Ridge Trail", data) == [
+        "Falls Trail is closed in OpenStreetMap (no access): routed without it."
+    ]
+
+
+def test_names_without_via_start_as_usual() -> None:
+    assert guess.via_start(_via_park(), "Ridge Trail", "auto", None) is None
+
+
+def test_closed_named_ways_are_kept_aside() -> None:
+    shut = {"highway": "path", "name": "Shut", "access": "no"}
+    payload = {"elements": [
+        {"type": "way", "id": 1, "nodes": [1, 2], "tags": {"highway": "path", "name": "Open"},
+         "geometry": [{"lat": 0, "lon": 0}, {"lat": 0, "lon": 1}]},
+        {"type": "way", "id": 2, "nodes": [2, 3], "tags": shut,
+         "geometry": [{"lat": 0, "lon": 1}, {"lat": 0, "lon": 2}]},
+        {"type": "way", "id": 3, "nodes": [3, 4], "tags": {"highway": "path", "access": "no"},
+         "geometry": [{"lat": 0, "lon": 2}, {"lat": 0, "lon": 3}]},
+    ]}  # fmt: skip
+    data = overpass.parse(payload)
+    assert list(data.ways) == [1] and list(data.closed) == [2]
+
+
+def test_an_anchor_behind_closed_trails_says_so() -> None:
+    from gpxflow import graph, planner
+
+    data = _via_park(falls_closed=True)
+    full = graph.build_graph(data, [])
+    top = (37.02, -121.99)
+    assert "closed in OpenStreetMap" in planner._unreachable(full, data, top, 1500)
+    assert "1500 m off-trail" in planner._unreachable(full, data, (37.2, -121.5), 1500)

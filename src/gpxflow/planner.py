@@ -10,7 +10,7 @@ import networkx as nx
 
 from gpxflow import brouter, gpx, graph, overpass
 from gpxflow.brouter import Track
-from gpxflow.geo import LatLon, haversine, interpolate
+from gpxflow.geo import LatLon, haversine, interpolate, point_line_distance
 from gpxflow.graph import Route
 from gpxflow.http import HttpClient
 from gpxflow.match import parse_trail_name
@@ -60,8 +60,10 @@ class Request:
             raise PlanError("target length must be positive")
         if self.require_segments and not self.segment_names:
             raise PlanError("--require-segments needs at least one --segment-name")
-        if self.fit_length and (not self.require_segments or self.route_type == "out-and-back"):
-            raise PlanError("--fit-length needs --require-segments and a loop or point-to-point")
+        if self.fit_length and not self.require_segments:
+            raise PlanError("--fit-length needs --require-segments")
+        if self.fit_length and self.route_type == "out-and-back":
+            raise PlanError("--fit-length works on a loop or point-to-point, not out-and-back")
 
     @property
     def names(self) -> list[str]:
@@ -237,10 +239,21 @@ def _length_ok(route: graph.Route, target: float) -> bool:
     return abs(route.length - target) <= LENGTH_TOLERANCE * target
 
 
+def _unreachable(full: nx.Graph, data: OsmData, point: LatLon, dist: float) -> str:
+    """Why an anchor can't be routed to from the start, as the warning's predicate."""
+    near = graph.MAX_SNAP_M
+    if any(point_line_distance(point, w.geometry) <= near for w in data.closed.values()):
+        return "can't be reached from the start: trails to it are closed in OpenStreetMap; ignored"
+    if full.number_of_nodes() and graph.snap(full, point)[1] <= near:
+        return "is on trails that don't connect to the start's; ignored"
+    return f"is {dist:.0f} m off-trail; ignored"
+
+
 def plan(client: HttpClient, req: Request, data: OsmData | None = None) -> Plan:
     if data is None:
         data = fetch_network(client, req)
-    g = graph.component_at(graph.build_graph(data, req.names), req.start)
+    full = graph.build_graph(data, req.names)
+    g = graph.component_at(full, req.start)
     if g.number_of_nodes() == 0:
         raise PlanError("no walkable ways found around the start")
     warnings: list[str] = []
@@ -252,7 +265,7 @@ def plan(client: HttpClient, req: Request, data: OsmData | None = None) -> Plan:
         node, dist = graph.snap(g, a.point)
         if dist > graph.MAX_SNAP_M:
             if not a.implied:
-                warnings.append(f"anchor '{a.name}' is {dist:.0f} m off-trail; ignored")
+                warnings.append(f"anchor '{a.name}' {_unreachable(full, data, a.point, dist)}")
             anchors.remove(a)
         else:
             a.node = node

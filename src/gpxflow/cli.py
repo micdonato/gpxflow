@@ -51,6 +51,9 @@ def build_parser() -> argparse.ArgumentParser:
                    " the name lists")  # fmt: skip
     b.add_argument("--area", help="park the trail is in; needed without --start")
     b.add_argument("--start-name", help="trailhead name for the GPX waypoint")
+    b.add_argument("--start-side", choices=guess.START_SIDES, default="auto",
+                   help="without --start, for 'X via Y' names: start on Y nearest X (via), nearest"
+                   " X (first), or whichever fits --length (auto)")  # fmt: skip
     b.add_argument("--type", dest="route_type", required=True, choices=planner.ROUTE_TYPES)
     b.add_argument("--length", type=float, required=True, help="target length, metres")
     b.add_argument("--gain", type=float, help="target elevation gain, metres")
@@ -85,6 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("--area", help="park or place: the page moves its map there")
     o.add_argument("--start", type=latlon, metavar="LAT,LON")
     o.add_argument("--start-name", help="trailhead name")
+    o.add_argument("--start-side", choices=guess.START_SIDES, help="as build's")
     o.add_argument("--type", dest="route_type", choices=("auto", *planner.ROUTE_TYPES))
     o.add_argument("--length", type=float, help="AllTrails length, metres")
     o.add_argument("--gain", type=float, help="AllTrails elevation gain, metres")
@@ -106,7 +110,7 @@ def cmd_open(args: argparse.Namespace) -> int:
         args.name, place=args.area, start=args.start, start_name=args.start_name,
         route_type=args.route_type, end=args.end, length=args.length, gain=args.gain,
         max_ele=args.max_ele, segments=args.segment_name, anchors=args.anchor_name,
-        require=args.require_segments, fit=args.fit_length,
+        require=args.require_segments, fit=args.fit_length, start_side=args.start_side,
     )  # fmt: skip
     try:
         url = f"{server.ensure_running(args.port, args.config)}#{fragment}"
@@ -117,7 +121,8 @@ def cmd_open(args: argparse.Namespace) -> int:
     if not args.no_browser:
         import webbrowser
 
-        webbrowser.open(url)
+        if not webbrowser.open(url):  # e.g. a shell without the desktop's DISPLAY
+            print("gpxflow: no browser opened; open the link above", file=sys.stderr)
     return 0
 
 
@@ -150,23 +155,26 @@ def _delta(m: Metric) -> str:
 
 def auto_start(
     args: argparse.Namespace, client: HttpClient
-) -> tuple[LatLon, str | None, overpass.OsmData]:
+) -> tuple[LatLon, str | None, overpass.OsmData, list[str]]:
     """Start as serve picks it: the trailhead nearest the first trail the name lists."""
     if not args.area:
         raise planner.PlanError("give --start, or --area to pick the start from the trail name")
     view = area_bbox(client, args.area, None, 0)
     if view is None:
         raise planner.PlanError(f"area not found: {args.area!r}")
-    filled, data = guess.fill(client, args.name, view, None, args.route_type, args.length)
+    filled, data = guess.fill(
+        client, args.name, view, None, args.route_type, args.length, args.start_side
+    )
     if filled.start is None:
         raise planner.PlanError("no trailhead found near the trail: give --start")
-    return filled.start, filled.start_name, data
+    notes = [n for n in filled.notes if n.startswith("Start:") or "closed" in n]
+    return filled.start, filled.start_name, data, notes
 
 
 def cmd_build(args: argparse.Namespace, client: HttpClient) -> int:
-    start, start_name, data = args.start, args.start_name, None
+    start, start_name, data, notes = args.start, args.start_name, None, []
     if start is None:
-        start, picked, data = auto_start(args, client)
+        start, picked, data, notes = auto_start(args, client)
         start_name = start_name or picked
     req = planner.Request(
         name=args.name, start=start, route_type=args.route_type,
@@ -194,10 +202,13 @@ def cmd_build(args: argparse.Namespace, client: HttpClient) -> int:
 
     v = p.validation
     if args.json:
-        auto = {"start": list(start), "start_name": start_name} if args.start is None else {}
+        auto = {"start": list(start), "start_name": start_name, "notes": notes}
+        auto = auto if args.start is None else {}
         print(json.dumps({**planner.summary(p, str(path)), **auto}, indent=2))
     else:
         print(f"wrote {path}")
+        for n in notes:
+            print(f"note: {n}")
         if args.start is None:
             print(f"start: {start_name or 'unnamed'} ({start[0]:.6f},{start[1]:.6f}), picked")
         print(f"geometry: {p.track.source} ({p.route.strategy})")

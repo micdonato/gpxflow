@@ -99,6 +99,8 @@
     <details class="adv"><summary>Advanced</summary>
       <label for="start">Start lat, lon</label>
       <input id="start" type="text" placeholder="lat, lon">
+      <label for="startSide">Names like "Falls Trail via Ridge Trail"</label>
+      <select id="startSide"><option value="auto">Auto: the start that best fits the length</option><option value="via">Start on Ridge Trail, nearest Falls Trail</option><option value="first">Start nearest Falls Trail</option></select>
     </details>
 
     <div class="row">
@@ -297,6 +299,7 @@ function formOptions() {
     length, gain: toM($("gain").value, "ele"), max_ele: toM($("maxEle").value, "ele"),
     segment_names: lines("segments"), anchor_names: lines("anchors"),
     require_segments: $("require").checked, fit_length: $("fit").checked,
+    start_side: $("startSide").value,
     view: [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()],
   };
 }
@@ -412,6 +415,8 @@ const WAIT_LINES = [
   "Wait, what do you mean no cell phone reception…",
   "In my defense, I was left unsupervised…",
   "It's a tough life…",
+  "It's the last switchback I swear…",
+  "Grobulating the snwitmmzells…",
 ];
 
 async function runBuild(ev) {
@@ -535,10 +540,11 @@ function loadOptions(o) {
   $("length").value = back(o.length, "len"); $("gain").value = back(o.gain, "ele"); $("maxEle").value = back(o.max_ele, "ele");
   $("segments").value = o.segment_names.join("\n"); $("anchors").value = o.anchor_names.join("\n");
   $("require").checked = o.require_segments; $("fit").checked = o.fit_length;
+  $("startSide").value = o.start_side || "auto";
   save();
 }
 
-const FIELDS = ["name", "place", "start", "type", "units", "end", "length", "gain", "maxEle", "segments", "anchors"];
+const FIELDS = ["name", "place", "start", "type", "units", "end", "length", "gain", "maxEle", "segments", "anchors", "startSide"];
 function save() {
   const doc = { startName };
   for (const f of FIELDS) doc[f] = $(f).value;
@@ -578,6 +584,7 @@ function prefill(startHint) {
     length: num("length"), gain: num("gain"), max_ele: num("max_ele"),
     segment_names: q.getAll("segment"), anchor_names: q.getAll("anchor"),
     require_segments: q.get("require") === "1", fit_length: q.get("fit") === "1",
+    start_side: q.get("start_side"),
   });
   $("place").value = place; save();
   const note = "Filled in from the link. Check it, then press Run.";
