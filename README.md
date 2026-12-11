@@ -62,6 +62,8 @@ Needs Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 uv tool install git+https://github.com/micdonato/gpxflow
 ```
 
+Or clone it and go the uv way yourself.
+
 Map page in your browser:
 
 ```sh
@@ -115,7 +117,6 @@ Own BRouter: [docs/self-host-brouter.md](docs/self-host-brouter.md).
 ## Development
 
 ```sh
-git clone https://github.com/micdonato/gpxflow && cd gpxflow
 uv run pytest                     # offline
 uv run ruff check && uv run ruff format --check
 uv run --extra app python -m gpxflow           # the app window, any OS
