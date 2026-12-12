@@ -11,34 +11,26 @@ to match a hike as another app or a guidebook describes it. That way `gpxflow` c
 
 ## Install
 
-The easiest way is the [Mac app](#mac-app): a map in its own window, where you name a trail,
-press Run and save the GPX. No terminal, nothing else to install.
+There are three ways to get gpxflow. The easiest is the [Mac app](#mac-app): a map in its own
+window, where you name a trail, press Run and save the GPX. There is no terminal involved and
+nothing else to install. Windows and Linux versions are in the works and they should not take
+too much time.
 
-Windows and Linux versions are in the works and they should not take too much time.
+If you use Claude Code, the [plugin](#claude-code-plugin) lets Claude plan hikes for you.
 
-To have Claude plan hikes for you, install the [Claude Code plugin](#claude-code-plugin). It
-needs Claude Code and `uv`; on a Mac, Homebrew installs `uv`.
+Lastly, you can [install from source](#from-source) on any OS, and use the map page in your
+browser or the command line.
 
-Lastly, you can [install from source](#from-source).
+### Mac app
 
-That way you can use the command line or the map page opened by the app in your browser, on any OS.
+Download the latest DMG file from [Releases](https://github.com/micdonato/gpxflow/releases),
+open it and drag gpxflow to Applications. The app is signed and notarized by Apple, so it opens
+like any other app.
 
-## Mac app
+### Claude Code plugin
 
-Download the latest DMG file from
-[Releases](https://github.com/micdonato/gpxflow/releases), open it and drag gpxflow to
-Applications.
-
-Find the area first: search under **Start** and press **Go**, or zoom the map in on it. That makes the trail search much faster.
-Then type the trail name and press **Run**. `GPXFlow` looks for the trail in what the map shows, so
-the closer the zoom, the faster it runs. Zoomed out on a big park (Yosemite, say), Run finds
-the trail by name and zooms to it; if the name is in more than one place, it asks
-which. Each run gets a line with its length and gain, a **Reverse** button and a GPX download,
-which opens a Save dialog.
-
-## Claude Code plugin
-
-Install uv ([other systems](https://docs.astral.sh/uv/getting-started/installation/)):
+The plugin needs `uv`. On a Mac, Homebrew installs it
+([other systems](https://docs.astral.sh/uv/getting-started/installation/)):
 
 ```sh
 brew install uv
@@ -50,40 +42,80 @@ Then, in Claude Code:
 /plugin install gpxflow --marketplace micdonato/gpxflow
 ```
 
-Before Claude Code 2.1.275: `/plugin marketplace add micdonato/gpxflow`, then
+Before Claude Code 2.1.275, use `/plugin marketplace add micdonato/gpxflow` and then
 `/plugin install gpxflow@gpxflow`. The first run takes a minute to set up.
 
-Ask for a hike: "a 10 km loop near Fremont with a summit". The `trail-planner` skill finds
-trails with the AllTrails connector (installed with the plugin), lists candidates, builds the
-one you pick and writes the GPX. "Set up Mission Peak in gpxflow" fills the map page instead.
+### From source
 
-The plugin runs its own copy of gpxflow. It does not talk to the Mac app **yet**: the map page opens
-in a browser tab, using the app's server if the app is running. Handing a trail to the app
-window directly is planned after alpha.
-
-## From source
-
-Needs Python 3.11+ and [uv](https://docs.astral.sh/uv/).
+You need Python 3.11 or later and [uv](https://docs.astral.sh/uv/):
 
 ```sh
 uv tool install git+https://github.com/micdonato/gpxflow
 ```
 
-Or clone it and go the uv way yourself.
+## How to use
 
-Map page in your browser:
+The Mac app and the map page in your browser are the same thing: a form on the left and a map
+on the right. From source, `gpxflow serve` opens the page at http://127.0.0.1:8765/, reachable
+from this computer only. Claude uses the same page when you ask it to set a trail up in
+gpxflow. Only the [command line](#command-line) works differently.
 
-```sh
-gpxflow serve                     # http://127.0.0.1:8765/, this computer only
-```
+### The map
 
-Command line:
+Start by finding the area: type the park under **Start** and press **Go**, or just zoom the
+map in on it. Run looks for the trail only in what the map shows, so the closer the zoom, the
+less it has to download and the faster it runs. If you are zoomed out on a big park, like
+Yosemite, Run finds the trail by name and zooms in for you, and if the name is in more than one
+place it asks which one you meant.
+
+Then type the trail name and press **Run**. With the map on the park, that is all it needs: it
+finds the trail in OpenStreetMap, starts at the trailhead nearest to it and walks it. **Route
+type** on Auto reads Loop or Out and back from the name, otherwise a trail that closes on
+itself is a loop and one that doesn't is an out and back. To start from a particular
+trailhead, press **Trailheads in view** and click one, or **Pick on map** to start anywhere.
+
+The rest of the form is there to match a hike as another app or a guidebook describes it:
+
+- **Length**, **Gain** and **Max elev.** come from the hike's page. Run then picks the route
+  whose length fits and checks the gain against yours. Left blank, it walks the whole trail as
+  OpenStreetMap maps it.
+- **Named trails** are the trails the hike follows, in order, one per line. Run favours them,
+  and **Walk every named trail** makes it walk each one end to end. With that on, **Fit the
+  length** picks the way back that best matches the length.
+- **Places to pass** are peaks, lakes or viewpoints to go through, in order. On an out and
+  back, the last one is where you turn around.
+- **Find a peak** (experimental) does the same from the trail name alone, so Clouds Rest Trail
+  turns around at the summit of Clouds Rest.
+- **Advanced** has the start's coordinates, the finish of a point to point, and which end to
+  start from when the name reads like "Falls Trail via Ridge Trail".
+
+The **?** next to a field explains it with an example.
+
+Each run shows up on the map with its elevation profile and a summary: length, gain, the
+trails it used and any warnings. **Download GPX** saves the track, **Reverse** walks it the
+other way, and **Reuse options** puts the run's settings back in the form, so you can change
+one thing and run again. If the route is wrong, **Report a miss** tells me about it.
+
+### With Claude
+
+Ask for a hike, like "a 10 km loop near Fremont with a summit". The `trail-planner` skill finds
+trails with the AllTrails connector (installed with the plugin), lists the candidates, builds
+the one you pick and writes the GPX. "Set up Mission Peak in gpxflow" fills the map page
+instead, so you can check it and press Run yourself.
+
+The plugin runs its own copy of gpxflow, and it doesn't talk to the Mac app **yet**: the map
+page opens in a browser tab, using the app's server if the app is running. Handing a trail to
+the app window directly is planned after alpha.
+
+### Command line
+
+The command line needs the area, since there is no map to look at:
 
 ```sh
 gpxflow build --name "Mission Peak Loop" --area "Mission Peak Regional Preserve" -o ~/hikes
 ```
 
-To match another app's hike, add its figures and trailhead:
+To match another app's hike, look up its trailhead and add its figures:
 
 ```sh
 gpxflow resolve "Stanford Avenue Staging Area" --area "Mission Peak Regional Preserve" --kind trailhead
@@ -93,7 +125,7 @@ gpxflow build --name "Mission Peak Loop from Stanford Avenue Staging Area" \
 ```
 
 `gpxflow build --help` lists the rest (`--segment-name`, `--require-segments`, `--reverse`,
-`--json`, …). To fill the map page instead of building:
+`--json`, …). To fill the map page with the same options instead of building:
 
 ```sh
 gpxflow open --name "Mission Peak Loop" --area "Mission Peak Regional Preserve" --length 9817 --type loop
@@ -121,14 +153,16 @@ never routed.
 
 ## Report a miss
 
-Press **Report a miss** on the run. GitHub opens an issue with the run already described. Add
-what's wrong and a link to the hike you were matching, then submit. Nothing is sent before
-that.
+Press **Report a miss** on the run, and GitHub opens an issue with the run already described.
+Add what's wrong and a link to the hike you were matching, then submit it. Nothing is sent until
+you do, and every report helps me fix the routes that still come out wrong.
 
 ## Slow runs
 
-Zoom in on the park before pressing Run: Run downloads the trails in the map view, so a
-smaller view is a smaller download. Most of the wait is Overpass, the shared OpenStreetMap query service: 30–80 s a call, sometimes "at capacity" (retry after ~20 s). Repeat runs on the same trail reuse the download. Have your own Overpass? Set `overpass_url`.
+Most of the wait is Overpass, the shared OpenStreetMap query service. A call takes 30 to 80
+seconds, and sometimes it answers that it is "at capacity", in which case try again after about
+20 seconds. Zooming in on the park before pressing Run makes the download smaller, and repeat
+runs on the same trail reuse it. If you have your own Overpass, set `overpass_url`.
 
 ## Configuration
 
@@ -136,9 +170,10 @@ smaller view is a smaller download. Most of the wait is Overpass, the shared Ope
 `nominatim_url`, `photon_url`, `brouter_url`, `brouter_profile`, `contact`, `cache_dir`,
 `cache_ttl`, `timeout`, `max_retries`.
 
-Forks: set `contact` to your own URL or email. The OSM services require it.
+If you fork gpxflow, set `contact` to your own URL or email, since the OpenStreetMap services
+ask every client for one.
 
-Own BRouter: [docs/self-host-brouter.md](docs/self-host-brouter.md).
+To run your own BRouter, see [docs/self-host-brouter.md](docs/self-host-brouter.md).
 
 ## Development
 
