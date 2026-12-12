@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from rapidfuzz import fuzz
@@ -20,6 +21,7 @@ ABBREVIATIONS = {
     "e": "east", "w": "west",
 }  # fmt: skip
 MATCH_THRESHOLD = 80.0
+TIE = 5.0  # names scoring within this of the best are the same trail split in OSM
 
 
 def normalize(name: str) -> str:
@@ -47,6 +49,14 @@ def similarity(a: str, b: str) -> float:
 
 def best_similarity(name: str, targets: list[str]) -> float:
     return max((similarity(name, t) for t in targets if t), default=0.0)
+
+
+def closest_names(name: str, candidates: Iterable[str], floor: float) -> set[str]:
+    """The candidates that are `name`: over `floor` and within TIE of the best. A name OSM
+    splits into pieces scores alike; Rogue Valley Trail is not Upper Rogue Valley Trail."""
+    scores = {c: similarity(name, c) for c in set(candidates) if c}
+    best = max(scores.values(), default=0.0)
+    return {c for c, sc in scores.items() if sc >= max(floor, best - TIE)}
 
 
 @dataclass

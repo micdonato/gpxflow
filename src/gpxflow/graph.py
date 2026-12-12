@@ -17,7 +17,7 @@ from typing import Any
 import networkx as nx
 
 from gpxflow.geo import LatLon, haversine
-from gpxflow.match import best_similarity
+from gpxflow.match import closest_names
 from gpxflow.overpass import ROAD_HIGHWAYS, OsmData
 
 NAME_MATCH = 85.0
@@ -60,10 +60,16 @@ def build_graph(data: OsmData, names: Sequence[str]) -> nx.Graph:
         for wid in rel.way_ids:
             rel_names.setdefault(wid, []).append(rel.name)
 
+    labels_of = {
+        way.id: tuple(lbl for lbl in [way.name, *rel_names.get(way.id, [])] if lbl)
+        for way in data.ways.values()
+    }
+    every = {lbl for labels in labels_of.values() for lbl in labels}
+    favoured = set().union(*(closest_names(n, every, NAME_MATCH) for n in names))
     g = nx.Graph()
     for way in data.ways.values():
-        labels = tuple(lbl for lbl in [way.name, *rel_names.get(way.id, [])] if lbl)
-        matched = any(best_similarity(lbl, names) >= NAME_MATCH for lbl in labels)
+        labels = labels_of[way.id]
+        matched = any(lbl in favoured for lbl in labels)
         hw = way.tags.get("highway", "")
         factor = ROAD_FACTOR if hw in ROAD_HIGHWAYS else HIGHWAY_FACTOR.get(hw, 1.5)
         if matched:
@@ -230,11 +236,9 @@ def rank(routes: list[Route]) -> list[Route]:
 
 def segment_edges(g: nx.Graph, name: str) -> list[Edge]:
     """Edges whose way (or a relation it belongs to) is called `name`."""
-    return [
-        (u, v)
-        for u, v, d in g.edges(data=True)
-        if best_similarity(name, list(d.get("labels", ()))) >= NAME_MATCH
-    ]
+    every = {lbl for _, _, d in g.edges(data=True) for lbl in d.get("labels", ())}
+    named = closest_names(name, every, NAME_MATCH)
+    return [(u, v) for u, v, d in g.edges(data=True) if named & set(d.get("labels", ()))]
 
 
 @dataclass

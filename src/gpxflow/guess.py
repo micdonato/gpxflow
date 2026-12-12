@@ -21,11 +21,10 @@ import networkx as nx
 from gpxflow import graph, nominatim, overpass
 from gpxflow.geo import LatLon, haversine, path_length, point_line_distance
 from gpxflow.http import HttpClient
-from gpxflow.match import MATCH_THRESHOLD, parse_trail_name, significant, similarity
+from gpxflow.match import MATCH_THRESHOLD, TIE, parse_trail_name, significant, similarity
 from gpxflow.planner import MIN_NETWORK_RADIUS_M, NETWORK_RADIUS_FACTOR, PlanError
 from gpxflow.resolve import _start_kind
 
-TIE = 5.0  # names scoring within this of the best are the same trail split in OSM
 TRAILHEAD_REACH_M = 1000  # beyond this the start goes on the trail itself
 APPROACH_DETOUR = 1.3  # walked approach over straight-line distance
 # "X via Y" names: start on Y nearest X ("via"), at the start nearest X ("first"), or, with a
