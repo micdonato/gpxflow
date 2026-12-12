@@ -67,6 +67,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         help="named trail on the route (repeat, in the hike's order)",
     )
+    b.add_argument("--exclude", action="append", default=[], metavar="NAME",
+                   help="trail never to route on (repeat)")  # fmt: skip
     b.add_argument("--require-segments", action="store_true",
                    help="route through every --segment-name, in the order given")  # fmt: skip
     b.add_argument("--fit-length", action="store_true",
@@ -96,6 +98,7 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("--end", type=latlon, metavar="LAT,LON", help="point-to-point only")
     o.add_argument("--segment-name", action="append", default=[], help="named trail (repeat)")
     o.add_argument("--anchor-name", action="append", default=[], help="POI name to pass through")
+    o.add_argument("--exclude", action="append", default=[], metavar="NAME", help="trail to avoid")
     o.add_argument("--require-segments", action="store_true", help="tick Walk every named trail")
     o.add_argument("--fit-length", action="store_true", help="tick Fit the length")
     o.add_argument("--port", type=int, default=8765, help="page port; started if not running")
@@ -111,6 +114,7 @@ def cmd_open(args: argparse.Namespace) -> int:
         route_type=args.route_type, end=args.end, length=args.length, gain=args.gain,
         max_ele=args.max_ele, segments=args.segment_name, anchors=args.anchor_name,
         require=args.require_segments, fit=args.fit_length, start_side=args.start_side,
+        exclude=args.exclude,
     )  # fmt: skip
     try:
         url = f"{server.ensure_running(args.port, args.config)}#{fragment}"
@@ -181,7 +185,7 @@ def cmd_build(args: argparse.Namespace, client: HttpClient) -> int:
         target_length=args.length, target_gain=args.gain, start_name=start_name,
         end=args.end, vias=args.via, anchors=args.anchor, anchor_names=args.anchor_name,
         segment_names=args.segment_name, require_segments=args.require_segments,
-        fit_length=args.fit_length,
+        fit_length=args.fit_length, exclude_names=args.exclude,
         max_ele=args.max_ele, use_brouter=not args.no_brouter, reverse=args.reverse,
     )  # fmt: skip
     p = planner.plan(client, req, data)

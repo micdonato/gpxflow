@@ -96,7 +96,7 @@ few hundred metres apart, **ask the user** which one, showing name, kind and an 
 ```
 gpxflow build --name "<AllTrails name>" (--area "<park>" | --start LAT,LON --start-name "<trailhead>") \
   --type loop|out-and-back|point-to-point --length <m> --gain <m> --max-ele <m> \
-  [--end LAT,LON] [--anchor-name "<summit>"] [--anchor LAT,LON] [--segment-name "<trail>" …] \
+  [--end LAT,LON] [--anchor-name "<summit>"] [--anchor LAT,LON] [--segment-name "<trail>" …] [--exclude "<trail>" …] \
   [--require-segments] [-o <dir or file.gpx>] --json
 ```
 
@@ -120,6 +120,9 @@ each with `actual`, `target`, `delta`, `relative`, `ok`), `brouter_ascend`, `dir
   goes out and comes back the same way, so it is not AllTrails' loop. Tell the user, ask them to
   find the return trail on AllTrails' map, and rerun with it added as a `--segment-name`. Don't
   guess the trail.
+- **The route uses a trail the hike doesn't** (the user says so, or AllTrails' map shows it
+  stays off it): rerun with `--exclude "<trail>"` (repeat), which never routes on it. A trail
+  can't be both a `--segment-name` and excluded.
 - **The user wants to walk it the other way**: rerun with `--reverse`. Same route, GPX flipped,
   trailhead waypoint unchanged; the deltas still compare with AllTrails' own direction.
 - Otherwise, if length misses by more than 10 %, try once more with better hints (an `--anchor`

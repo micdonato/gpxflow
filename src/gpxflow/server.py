@@ -102,6 +102,7 @@ def request_from_json(body: dict[str, Any]) -> planner.Request:
         start_name=str(body.get("start_name") or "").strip() or None,
         end=_latlon(body["end"], "end") if body.get("end") else None,
         anchor_names=_names(body, "anchor_names"),
+        exclude_names=_names(body, "exclude_names"),
         peak_name=str(body.get("peak_name") or "").strip() or None,
         segment_names=_names(body, "segment_names"),
         require_segments=bool(body.get("require_segments")),
@@ -127,6 +128,7 @@ _PAGE_WORDS = [
     ("--require-segments", '"Walk every named trail"'),
     ("--fit-length", '"Fit the length"'),
     ("--segment-name", "Named trails"),
+    ("--exclude", "Exclude these trails"),
 ]  # fmt: skip
 
 
@@ -359,6 +361,7 @@ def prefill_fragment(
     gain: float | None = None, max_ele: float | None = None,
     segments: list[str] = (), anchors: list[str] = (),
     require: bool = False, fit: bool = False, start_side: str | None = None,
+    exclude: list[str] = (),
 ) -> str:  # fmt: skip
     """The page's #fragment for these options (metres; the page converts to its units)."""
     pairs: list[tuple[str, str]] = [("name", name)]
@@ -375,6 +378,7 @@ def prefill_fragment(
         if metres is not None:
             pairs.append((key, f"{metres:g}"))
     pairs += [("segment", s) for s in segments] + [("anchor", a) for a in anchors]
+    pairs += [("exclude", x) for x in exclude]
     pairs += [(key, "1") for key, on in (("require", require), ("fit", fit)) if on]
     return urlencode(pairs)
 

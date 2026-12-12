@@ -109,6 +109,8 @@
       <input id="start" type="text" placeholder="lat, lon">
       <label for="startSide">Names like "Falls Trail via Ridge Trail"</label>
       <select id="startSide"><option value="auto">Auto: the start that best fits the length</option><option value="via">Start on Ridge Trail, nearest Falls Trail</option><option value="first">Start nearest Falls Trail</option></select>
+      <label for="exclude">Exclude these trails</label>
+      <textarea id="exclude" placeholder="one per line, e.g. Rogue Valley Trail"></textarea>
     </details>
 
     <div class="row">
@@ -308,7 +310,7 @@ function formOptions() {
   return {
     name: $("name").value.trim(), start, start_name: startName, route_type: type, end,
     length, gain: toM($("gain").value, "ele"), max_ele: toM($("maxEle").value, "ele"),
-    segment_names: lines("segments"), anchor_names: lines("anchors"),
+    segment_names: lines("segments"), anchor_names: lines("anchors"), exclude_names: lines("exclude"),
     peak_name: $("peak").checked ? peakFromName($("name").value.trim()) || null : null,
     require_segments: $("require").checked, fit_length: $("fit").checked,
     start_side: $("startSide").value,
@@ -439,6 +441,7 @@ const HINTS = {
   length: "Optional, to match a hike as another app or a guide gives it (AllTrails, say): copy its length, gain and highest point. Run then picks the route whose length fits and checks the gain against yours. Left blank, it walks the whole trail as OpenStreetMap maps it.",
   segments: "The trails the hike follows, in order, as its page names them. Run favours them; tick Walk every named trail to walk each one end to end.",
   peak: "Experimental. Run takes the peak's name from the trail name (Clouds Rest Trail: Clouds Rest), looks for a summit of that name in the map view and turns around there. Only summits count, not a lake or trailhead of the same name. For any other place, use Places to pass.",
+  exclude: "Trails the route must never use, one per line, as the map names them. Example: Upper Rogue Valley Trail alone, without the Rogue Valley Trail it joins, or a fire road the hike stays off.",
   anchors: "Peaks, lakes or viewpoints to go through, in order. On an out and back, the last one is where you turn around. Example: in OpenStreetMap, Clouds Rest Trail runs from Tenaya Lake over the summit and down to the valley. Put Clouds Rest here and Run turns at the summit, as most hikes there do.",
 };
 
@@ -555,7 +558,7 @@ function metricLine(label, m, fmt) {
 
 function renderRun(run) {
   const s = run.result.summary, o = run.opts, v = s.validation, f = run.result.filled;
-  const flags = [f?.route_type || o.route_type, o.require_segments && "every named trail", o.fit_length && "fit length"].filter(Boolean).join(" · ");
+  const flags = [f?.route_type || o.route_type, o.require_segments && "every named trail", o.fit_length && "fit length", o.exclude_names?.length && `without ${o.exclude_names.join(", ")}`].filter(Boolean).join(" · ");
   const kids = [
     el("header", {},
       el("input", { type: "checkbox", ...(run.visible ? { checked: "" } : {}), title: "show on map", onchange: e => toggle(run, e.target.checked) }),
@@ -644,6 +647,7 @@ function fragment(o) {
   if (o.end) q.append("end", ll(o.end));
   for (const k of ["length", "gain", "max_ele"]) if (o[k] != null) q.append(k, `${+o[k].toFixed(1)}`);
   o.segment_names.forEach(s => q.append("segment", s));
+  (o.exclude_names || []).forEach(s => q.append("exclude", s));
   o.anchor_names.forEach(s => q.append("anchor", s));
   if (o.require_segments) q.append("require", "1");
   if (o.fit_length) q.append("fit", "1");
@@ -667,6 +671,7 @@ function reportBody(run, cut = 0) {  // cut: drop that many warnings/notes, to f
     "### Run",
     `- Trail: ${o.name}`,
     `- Type: ${f?.route_type || o.route_type}${o.require_segments ? " · every named trail" : ""}${o.fit_length ? " · fit length" : ""}`,
+    ...(o.exclude_names?.length ? [`- Excluded: ${o.exclude_names.join(", ")}`] : []),
     `- Start: ${f?.start_name || o.start_name || "(unnamed)"} at ${first[0].toFixed(5)},${first[1].toFixed(5)}${o.start ? "" : " (picked for the user)"}`,
     `- Length: ${vs(v.length, km)}`,
     `- Gain: ${vs(v.gain, ht)}`,
@@ -696,6 +701,8 @@ function loadOptions(o) {
   if (o.end) setPoint("end", o.end);
   const back = (v, kind) => v == null ? "" : +(v / (imperial() ? (kind === "len" ? MI : FT) : (kind === "len" ? 1000 : 1))).toFixed(kind === "len" ? 2 : 0);
   $("length").value = back(o.length, "len"); $("gain").value = back(o.gain, "ele"); $("maxEle").value = back(o.max_ele, "ele");
+  $("exclude").value = (o.exclude_names || []).join("\n");
+  if (o.exclude_names?.length) document.querySelector("details.adv").open = true;
   $("segments").value = o.segment_names.join("\n"); $("anchors").value = o.anchor_names.join("\n"); $("peak").checked = !!o.peak_name;
   $("require").checked = o.require_segments; $("fit").checked = o.fit_length;
   $("startSide").value = o.start_side || "auto";
@@ -747,7 +754,7 @@ function prefill(startHint) {
     name: q.get("name"), start, start_name: q.get("start_name"),
     route_type: q.get("type") || "auto", end: pt("end"),
     length: num("length"), gain: num("gain"), max_ele: num("max_ele"),
-    segment_names: q.getAll("segment"), anchor_names: q.getAll("anchor"),
+    segment_names: q.getAll("segment"), anchor_names: q.getAll("anchor"), exclude_names: q.getAll("exclude"),
     require_segments: q.get("require") === "1", fit_length: q.get("fit") === "1",
     start_side: q.get("start_side"),
   });

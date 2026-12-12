@@ -243,3 +243,39 @@ def test_a_length_the_page_left_out_is_never_matched(monkeypatch: pytest.MonkeyP
     server.build(None, dict(body))  # type: ignore[arg-type]
     server.build(None, {**body, "length": 5000})  # type: ignore[arg-type]
     assert [r.length_guessed for r in seen] == [True, False]
+
+
+def test_excluded_trails_are_never_routed_on() -> None:
+    # Upper Rogue Valley Trail meets Rogue Valley Trail; excluding the second drops its ways,
+    # and of a route relation, its members. The shared download is left alone.
+    from gpxflow.overpass import OsmData, Relation, Way
+
+    def way(i: int, name: str) -> Way:
+        return Way(i, [i, i + 100], [(37.3, -122.1), (37.31, -122.1)], {"name": name})
+
+    data = OsmData(
+        ways={
+            1: way(1, "Upper Rogue Valley Trail"),
+            2: way(2, "Rogue Valley Trail"),
+            3: way(3, ""),
+        },
+        relations={9: Relation(9, [3], {"name": "Bay Area Ridge Trail"})},
+    )
+    warnings: list[str] = []
+    kept = planner.exclude(
+        data, ["Rogue Valley Trail", "Bay Area Ridge Trail", "Nowhere Trail"], warnings
+    )
+    assert set(kept.ways) == {1} and set(data.ways) == {1, 2, 3}
+    assert warnings == ["no trail called Nowhere Trail here to exclude; ignored"]
+    assert server.request_from_json({**LOOP, "exclude_names": ["X"]}).exclude_names == ["X"]
+    assert "exclude=X" in server.prefill_fragment("Y", exclude=["X"])
+
+
+def test_a_trail_both_named_and_excluded_is_refused() -> None:
+    with pytest.raises(planner.PlanError, match="both"):
+        server.request_from_json(
+            {**LOOP, "segment_names": ["A Trail"], "exclude_names": ["a trail"]}
+        )
+    assert "Named trails and Exclude these trails" in server.page_text(
+        "a trail: in both --segment-name and --exclude"
+    )

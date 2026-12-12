@@ -13,7 +13,7 @@ from gpxflow.brouter import Track
 from gpxflow.geo import LatLon, haversine, interpolate, point_line_distance
 from gpxflow.graph import Route
 from gpxflow.http import HttpClient
-from gpxflow.match import parse_trail_name
+from gpxflow.match import closest_names, parse_trail_name
 from gpxflow.overpass import OsmData
 from gpxflow.resolve import rank_pois
 from gpxflow.validate import LENGTH_TOLERANCE, Validation, validate
@@ -50,6 +50,7 @@ class Request:
     # A summit to pass last (the turnaround, on an out and back): matched against peaks only.
     peak_name: str | None = None
     segment_names: list[str] = field(default_factory=list)
+    exclude_names: list[str] = field(default_factory=list)  # trails never routed on
     require_segments: bool = False
     fit_length: bool = False
     max_ele: float | None = None
@@ -66,6 +67,11 @@ class Request:
             raise PlanError("target length must be positive")
         if self.require_segments and not self.segment_names:
             raise PlanError("--require-segments needs at least one --segment-name")
+        both = {n.casefold() for n in self.segment_names} & {
+            n.casefold() for n in self.exclude_names
+        }
+        if both:
+            raise PlanError(f"{', '.join(sorted(both))}: in both --segment-name and --exclude")
         if self.fit_length and not self.require_segments:
             raise PlanError("--fit-length needs --require-segments")
         if self.fit_length and self.route_type == "out-and-back":
@@ -266,14 +272,37 @@ def _unreachable(full: nx.Graph, data: OsmData, point: LatLon, dist: float) -> s
     return f"is {dist:.0f} m off-trail; ignored"
 
 
+def exclude(data: OsmData, names: list[str], warnings: list[str]) -> OsmData:
+    """The data without the trails called `names` (ways, or a route relation's members).
+    A copy: the download is shared with other runs."""
+    if not names:
+        return data
+    ways_by_name: dict[str, set[int]] = {}
+    for w in data.ways.values():
+        if w.name:
+            ways_by_name.setdefault(w.name, set()).add(w.id)
+    for r in data.relations.values():
+        if r.name:
+            ways_by_name.setdefault(r.name, set()).update(r.way_ids)
+    drop: set[int] = set()
+    for n in names:
+        hit = closest_names(n, ways_by_name, graph.NAME_MATCH)
+        if not hit:
+            warnings.append(f"no trail called {n} here to exclude; ignored")
+        for h in hit:
+            drop |= ways_by_name[h]
+    return replace(data, ways={i: w for i, w in data.ways.items() if i not in drop})
+
+
 def plan(client: HttpClient, req: Request, data: OsmData | None = None) -> Plan:
     if data is None:
         data = fetch_network(client, req)
+    warnings: list[str] = []
+    data = exclude(data, req.exclude_names, warnings)
     full = graph.build_graph(data, req.names)
     g = graph.component_at(full, req.start)
     if g.number_of_nodes() == 0:
         raise PlanError("no walkable ways found around the start")
-    warnings: list[str] = []
     start = _snap(g, req.start, "start")
     end = _snap(g, req.end, "end") if req.end else None
     vias = [_snap(g, v, f"via {i}") for i, v in enumerate(req.vias, 1)]
