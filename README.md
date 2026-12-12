@@ -1,18 +1,18 @@
 # gpxflow
 
 Name a trail, get a GPX of it, built from open data: OpenStreetMap for the paths, BRouter for
-the track and elevation. Works with [Organic Maps](https://organicmaps.app/) or any app that
-imports GPX.
+the track and elevation. It should work with any app that
+imports GPX like [Goat Maps](https://www.goatmaps.com) or [Organic Maps for iOS and Android](https://organicmaps.app/) .
 
-The trail name and the park are enough. Length, gain and named trails are optional: give them
-to match a hike as another app or a guidebook describes it. That way `gpxflow` can try to match its results as close as possible to the reference.
+The trail name and the park/area are enough to start. Length, gain and named trails are optional: give them
+to match a hike as another app or a guidebook describes it. That way `gpxflow` tries to find a trail that is as close as possible to the reference.
 
 **This package is still in Alpha:** some routes still come out wrong. See [Report a miss](#report-a-miss). During initial testing about half of the trails needed some adjustment, and I will try to fix all those that come through reporting.
 
-## Install
+## Install (TL/DR)
 
-The easiest way is the [Mac app](#mac-app): a map in its own window, where you name a trail,
-press Run and save the GPX. No terminal, nothing else to install.
+The easiest way is the [Mac app](#mac-app): you name a trail,
+press Run and save the GPX. No terminal involved, nothing else to install.
 
 Windows and Linux versions are in the works and they should not take too much time.
 
@@ -26,10 +26,10 @@ That way you can use the command line or the map page opened by the app in your 
 ## Mac app
 
 Download the latest DMG file from
-[Releases](https://github.com/micdonato/gpxflow/releases), open it and drag gpxflow to
-Applications.
+[Releases](https://github.com/micdonato/gpxflow/releases), open it and drag `gpxflow` to the 
+Applications folder.
 
-Find the area first: search under **Start** and press **Go**, or zoom the map in on it. That makes the trail search much faster.
+(**Recommended**) Find the area first: search under **Start** and press **Go**, or zoom the map in on it. That makes the trail search much faster.
 Then type the trail name and press **Run**. `GPXFlow` looks for the trail in what the map shows, so
 the closer the zoom, the faster it runs. Zoomed out on a big park (Yosemite, say), Run finds
 the trail by name and zooms to it; if the name is in more than one place, it asks
