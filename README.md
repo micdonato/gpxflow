@@ -11,9 +11,8 @@ to match a hike as another app or a guidebook describes it. That way `gpxflow` t
 
 ## Install (TL/DR)
 
-There are three ways to get gpxflow. The easiest is the [Mac app](#mac-app): a map in its own
-window, where you name a trail, press Run and save the GPX. There is no terminal involved and
-nothing else to install. Windows and Linux versions are in the works and they should not take
+There are three ways to get gpxflow. The easiest is the [Mac app](#mac-app): you name a trail, press
+Run and save the GPX. No terminal involved, nothing else to install. Windows and Linux versions are in the works and they should not take
 too much time.
 
 If you use Claude Code, the [plugin](#claude-code-plugin) lets Claude plan hikes for you.
@@ -24,7 +23,7 @@ browser or the command line.
 ### Mac app
 
 Download the latest DMG file from [Releases](https://github.com/micdonato/gpxflow/releases),
-open it and drag gpxflow to Applications. The app is signed and notarized by Apple, so it opens
+open it and drag `gpxflow` to the Applications folder. The app is signed and notarized by Apple, so it opens
 like any other app.
 
 ### Claude Code plugin
@@ -62,7 +61,7 @@ gpxflow. Only the [command line](#command-line) works differently.
 
 ### The map
 
-Start by finding the area: type the park under **Start** and press **Go**, or just zoom the
+(**Recommended**) Start by finding the area: type the park under **Start** and press **Go**, or just zoom the
 map in on it. Run looks for the trail only in what the map shows, so the closer the zoom, the
 less it has to download and the faster it runs. If you are zoomed out on a big park, like
 Yosemite, Run finds the trail by name and zooms in for you, and if the name is in more than one
