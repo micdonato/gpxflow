@@ -105,6 +105,9 @@ each with `actual`, `target`, `delta`, `relative`, `ok`), `brouter_ascend`, `dir
 `start`/`start_name` (when picked from `--area`: name it in the brief), `segments` (per named trail: `used_m`, `network_m`, `found` in OSM, `used`), `strayed`,
 `warnings`. Don't pass `--require-segments` on the first run.
 
+Always pass `-o`: the folder the user named, else `"$HOME/Downloads"`. **Never the scratchpad or any
+temp folder**: it is wiped, and the GPX is what the user came for. Reruns overwrite the same file.
+
 - `source: graph` means BRouter failed or strayed: the track has **no elevation** and gain is
   unvalidated. Say so.
 - **`strayed: true`** (length or gain misses, or a named trail goes unused): the first warning
