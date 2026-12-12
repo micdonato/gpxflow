@@ -1,15 +1,15 @@
 # gpxflow
 
 Name a trail, get a GPX of it, built from open data: OpenStreetMap for the paths, BRouter for
-the track and elevation. Works with [Organic Maps](https://organicmaps.app/) or any app that
-imports GPX.
+the track and elevation. It should work with any app that
+imports GPX like [Goat Maps](https://www.goatmaps.com) or [Organic Maps for iOS and Android](https://organicmaps.app/) .
 
-The trail name and the park are enough. Length, gain and named trails are optional: give them
-to match a hike as another app or a guidebook describes it. That way `gpxflow` can try to match its results as close as possible to the reference.
+The trail name and the park/area are enough to start. Length, gain and named trails are optional: give them
+to match a hike as another app or a guidebook describes it. That way `gpxflow` tries to find a trail that is as close as possible to the reference.
 
 **This package is still in Alpha:** some routes still come out wrong. See [Report a miss](#report-a-miss). During initial testing about half of the trails needed some adjustment, and I will try to fix all those that come through reporting.
 
-## Install
+## Install (TL/DR)
 
 There are three ways to get gpxflow. The easiest is the [Mac app](#mac-app): a map in its own
 window, where you name a trail, press Run and save the GPX. There is no terminal involved and
